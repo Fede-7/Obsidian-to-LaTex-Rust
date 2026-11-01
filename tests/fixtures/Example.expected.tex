@@ -1,0 +1,319 @@
+% Frammento LaTeX per i capitoli inclusi con \input.
+% Usare con: pandoc --top-level-division=chapter --listings
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\passthrough}[1]{#1}
+
+\chapter{Argomento o Lezione \#}\label{argomento-o-lezione}
+
+\section{Sezione \#\#}\label{sezione}
+
+\subsection{Sotto-Sezione \#\#\#}\label{sotto-sezione}
+
+\subsubsection{Sotto-Sotto-Sezione \#\#\#\#}\label{sotto-sotto-sezione}
+
+\section{Callout}\label{callout}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Definizione senza titolo}
+\end{itemize}
+
+\begin{Definition}{}Contenuto della definizione senza titolo.
+
+\end{Definition}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Definizione con titolo}
+\end{itemize}
+
+\begin{Definition}{Titolo della definizione}Contenuto della definizione
+con titolo.
+
+\end{Definition}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Info}
+\end{itemize}
+
+\begin{infobox}{}Contenuto informativo.
+
+\end{infobox}
+
+\begin{infobox}{Titolo info}Contenuto informativo con titolo.
+
+\end{infobox}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Example}
+\end{itemize}
+
+\begin{esempiobox}{}Contenuto dell'esempio.
+
+\end{esempiobox}
+
+\begin{esempiobox}{Titolo esempio}Contenuto dell'esempio con titolo.
+
+\end{esempiobox}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Warning}
+\end{itemize}
+
+\begin{warningbox}{}Attenzione: contenuto di avvertimento.
+
+\end{warningbox}
+
+\begin{warningbox}{Attenzione}Testo di avvertimento con titolo.
+
+\end{warningbox}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Error}
+\end{itemize}
+
+\begin{errorbox}{}Errore: contenuto di errore.
+
+\end{errorbox}
+
+\begin{errorbox}{Titolo errore}Descrizione dell'errore con titolo.
+
+\end{errorbox}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Lab}
+\end{itemize}
+
+\begin{labbox}{}Contenuto di laboratorio e/o argomenti pratici.
+
+\end{labbox}
+
+\begin{labbox}{Titolo laboratorio}Descrizione del laboratorio con
+titolo.
+
+\end{labbox}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Aside} (testo + logo a destra)
+\end{itemize}
+
+\begin{ubaside}{100px}{aside.png}
+
+Contenuto testuale a sinistra.
+
+\end{ubaside}
+
+\section{Codice}\label{codice}
+
+\subsection{Inline}\label{inline}
+
+Codice \passthrough{\lstinline!inline!} in una frase.
+
+\subsection{CodeBlock}\label{codeblock}
+
+Supporta i seguenti linguaggi:
+
+\subsubsection{Esempi:}\label{esempi}
+
+\begin{ubcode}{bash}{Bash}
+#!/bin/bash
+echo "Hello, World!"
+\end{ubcode}
+
+\begin{ubcode}{Python}{Python}
+def hello():
+    print("Hello, World!")
+\end{ubcode}
+
+\begin{ubcode}{JavaScript}{JavaScript}
+console.log("Hello, World!");
+\end{ubcode}
+
+\section{Mermaid}\label{mermaid}
+
+\subsection{Diagramma di flusso}\label{diagramma-di-flusso}
+
+\begin{mermaid}
+flowchart TD
+    A[Start] --> B{Decision}
+    B -->|Yes| C[Do Something]
+    B -->|No| D[Do Nothing]
+    C --> E[End]
+    D --> E
+\end{mermaid}
+
+\subsection{Diagramma di sequenza}\label{diagramma-di-sequenza}
+
+\begin{mermaid}
+sequenceDiagram
+    participant Alice
+    participant Bob
+    Alice->>Bob: Hello Bob!
+    Bob->>Alice: Hello Alice!
+\end{mermaid}
+
+\section{Tabelle}\label{tabelle}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{xltabular}{\linewidth}[]{@{}YYY@{}}
+\toprule\noalign{}
+Intestazione 1 & Intestazione 2 & Intestazione 3 \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Riga 1, Col 1 & Riga 1, Col 2 & Riga 1, Col 3 \\
+Riga 2, Col 1 & Riga 2, Col 2 & Riga 2, Col 3 \\
+\end{xltabular}
+}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{xltabular}{\linewidth}[]{@{}lcr@{}}
+\toprule\noalign{}
+Allineato a sinistra & Allineato al centro & Allineato a destra \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Testo & Testo & Testo \\
+\end{xltabular}
+}
+
+\section{Matematica}\label{matematica}
+
+Matematica inline: \(E = mc^2\), \(\frac{a}{b}\), \(\sum_{i=1}^n i\).
+
+Matematica in blocco: \[
+\int_0^\infty e^{-x^2} \, dx = \frac{\sqrt{\pi}}{2}
+\]
+
+\[
+\begin{aligned}
+  (a + b)^2 &= a^2 + 2ab + b^2 \\
+  (a - b)^2 &= a^2 - 2ab + b^2
+\end{aligned}
+\]
+
+\section{Citazioni}\label{citazioni}
+
+\begin{quote}
+Questa è una citazione semplice.
+\end{quote}
+
+\begin{ubquote}{Autore famoso}Testo della citazione con autore.
+
+\end{ubquote}
+
+\section{Liste}\label{liste}
+
+\subsection{Non ordinate}\label{non-ordinate}
+
+\begin{itemize}
+\tightlist
+\item
+  Elemento 1
+\item
+  Elemento 2
+
+  \begin{itemize}
+  \tightlist
+  \item
+    Sott-elemento 2.1
+  \item
+    Sott-elemento 2.2
+  \end{itemize}
+\item
+  Elemento 3
+\end{itemize}
+
+\subsection{Ordinate}\label{ordinate}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Primo elemento
+\item
+  Secondo elemento
+
+  \begin{enumerate}
+  \def\labelenumii{\arabic{enumii}.}
+  \tightlist
+  \item
+    Sott-elemento 2.1
+  \item
+    Sott-elemento 2.2
+  \end{enumerate}
+\item
+  Terzo elemento
+\end{enumerate}
+
+\subsection{Todo/Task list}\label{todotask-list}
+
+\begin{itemize}
+\tightlist
+\item[$\boxtimes$]
+  Completato
+\item[$\square$]
+  Da fare
+\item[$\square$]
+  Altro da fare
+\end{itemize}
+
+\section{Link}\label{link}
+
+\href{https://www.esempio.com}{Testo del link}
+
+\url{https://www.esempio.com} (link nudo)
+
+\section{Immagini}\label{immagini}
+
+\begin{figure}[H]
+\centering
+\includegraphics[keepaspectratio]{logo.png}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=300px, keepaspectratio]{logo.png}
+\end{figure}
+
+\section{Testo formattato}\label{testo-formattato}
+
+\textbf{Grassetto}
+
+\emph{Corsivo}
+
+\textbf{\emph{Grassetto e corsivo}}
+
+\st{Barrato}
+
+==Evidenziato==
+
+\passthrough{\lstinline!Codice inline!}
+
+\section{Note a piè di pagina}\label{note-a-piuxe8-di-pagina}
+
+Testo con nota a piè di pagina\footnote{Contenuto della nota a piè di
+  pagina.}.
+
+\section{Linee orizzontali}\label{linee-orizzontali}
+
+3 caratteri ``-'' oppure ``*'' oppure ``\_''
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}

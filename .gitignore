@@ -1,0 +1,40 @@
+# Configurazione locale (contiene percorsi personali)
+.env
+.directory
+.vscode/
+
+# Rust
+/target/
+
+# Output di compilazione
+pdf/
+*.aux
+*.toc
+*.out
+*.lof
+*.lot
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+main.listing
+main.pdf
+main-pass1.*
+sources/uni_logo.pdf
+
+# Dipendenze Node e file temporanei di Mermaid
+build/node_modules/
+build/mermaid/
+node_modules/
+
+# Link simbolici alle note Obsidian (puntano a percorsi locali)
+chapters_md/
+
+# Cartelle temp
+chapters/
+Images/
+mermaid/
+
+# Sistema
+.DS_Store
+Thumbs.db

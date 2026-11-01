@@ -1,0 +1,261 @@
+% Frammento LaTeX per i capitoli inclusi con \input.
+% Usare con: pandoc --top-level-division=chapter --listings
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\passthrough}[1]{#1}
+
+\chapter{Argomento di prova}\label{argomento-di-prova}
+
+\section{\texorpdfstring{Sezione con \texttt{codice} nel
+titolo}{Sezione con codice nel titolo}}\label{sezione-con-codice-nel-titolo}
+
+Testo con \textbf{grassetto}, \emph{corsivo},
+\passthrough{\lstinline!inline\_code!}, un
+\href{https://example.com}{link}, una formula \(x^2 + y_1\) e una
+nota\footnote{Contenuto della nota.}.
+
+\begin{itemize}
+\tightlist
+\item
+  elenco uno
+\item
+  elenco due
+
+  \begin{itemize}
+  \tightlist
+  \item
+    annidato
+  \end{itemize}
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  primo
+\item
+  secondo
+\end{enumerate}
+
+\section{Callout}\label{callout}
+
+\begin{Definition}{}Definizione senza titolo.
+
+\end{Definition}
+
+\begin{Definition}{Titolo della definizione}Contenuto con titolo.
+
+\end{Definition}
+
+\begin{infobox}{Info con caratteri speciali: C\# \& 50\% x\_1 \{a\}}Corpo
+del callout.
+
+Secondo paragrafo dentro il callout.
+
+\end{infobox}
+
+\begin{infobox}{Nota}- punto uno - punto due
+
+\end{infobox}
+
+\begin{infobox}{}Suggerimento.
+
+\end{infobox}
+
+\begin{warningbox}{Attenzione}Testo di avvertimento.
+
+\end{warningbox}
+
+\begin{warningbox}{}Importante.
+
+\end{warningbox}
+
+\begin{errorbox}{Errore}Descrizione dell'errore.
+
+\end{errorbox}
+
+\begin{errorbox}{}Un bug.
+
+\end{errorbox}
+
+\begin{esempiobox}{Esempio svolto}Contenuto dell'esempio.
+
+\end{esempiobox}
+
+\begin{esercizio}{Esercizio uno}Testo dell'esercizio.
+
+\end{esercizio}
+
+\begin{labbox}{Laboratorio}Parte pratica.
+
+\end{labbox}
+
+\begin{ubquote}{Autore Famoso}Una citazione importante.
+
+\end{ubquote}
+
+\begin{quote}
+{[}!boh{]} Tipo sconosciuto Resta un blockquote normale.
+\end{quote}
+
+\begin{quote}
+Blockquote semplice senza callout.
+\end{quote}
+
+\subsection{Tabella dentro un callout}\label{tabella-dentro-un-callout}
+
+\begin{infobox}{Tabella nel callout}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{xltabular}{\linewidth}[]{@{}YY@{}}
+\toprule\noalign{}
+A & B \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 2 \\
+\end{xltabular}
+}
+
+\end{infobox}
+
+\section{Aside}\label{aside}
+
+\begin{ubaside}{100px}{aside.png}
+
+Testo a sinistra.
+
+\end{ubaside}
+
+\begin{ubaside}{200px}{foto.png}
+
+Testo con larghezza al 40\%.
+
+\end{ubaside}
+
+\begin{ubaside}{auto}{senza-misura.png}
+
+- elenco nel testo
+
+\end{ubaside}
+
+\begin{ubasidem}{250px}
+
+Testo con grafico.
+
+\ubasidesplit
+\begin{mermaid}
+flowchart LR
+  A --> B
+\end{mermaid}
+
+\end{ubasidem}
+
+\begin{quote}
+{[}!aside{]} Aside senza linea orizzontale. \begin{figure}[H]
+\centering
+\includegraphics[width=50px, keepaspectratio]{orfana.png}
+\end{figure}
+\end{quote}
+
+\section{Immagini}\label{immagini}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=230px, keepaspectratio]{img.png}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=230px, height=100px, keepaspectratio]{img.png}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[keepaspectratio]{foto.png}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[keepaspectratio]{plain.png}
+\end{figure}
+
+\section{Codice}\label{codice}
+
+\begin{ubcode}{bash}{Bash}
+#!/bin/bash
+echo "Hello"
+\end{ubcode}
+
+\begin{ubcode}{Python}{Python}
+def f():
+    return 1
+\end{ubcode}
+
+\begin{ubcode}{JavaScript}{JavaScript}
+console.log("ciao");
+\end{ubcode}
+
+\begin{ubcode}{[POSIX]C}{C}
+int main(void) { return 0; }
+\end{ubcode}
+
+\begin{ubcode}{[POSIX]JAVA}{Java}
+class A {}
+\end{ubcode}
+
+\begin{ubcode}{C++}{C++}
+int x = 0;
+\end{ubcode}
+
+\begin{ubcode}{}{Zig}
+const a = 1;
+\end{ubcode}
+
+\begin{ubcode}{}{}
+blocco senza linguaggio
+\end{ubcode}
+
+\begin{lstlisting}[language=Python]
+\end{lstlisting}
+
+\begin{mermaid}
+sequenceDiagram
+    Alice->>Bob: Ciao
+\end{mermaid}
+
+\begin{ubcode}{[LaTeX]TeX}{LaTeX}
+\textbf{x} 
+\end{ubcode}
+
+\section{Tabelle}\label{tabelle}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{xltabular}{\linewidth}[]{@{}YYY@{}}
+\toprule\noalign{}
+Intestazione 1 & Intestazione 2 & Intestazione 3 \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Riga 1, Col 1 & Riga 1, Col 2 & Riga 1, Col 3 \\
+Riga 2, Col 1 & Riga 2, Col 2 & Riga 2, Col 3 \\
+\end{xltabular}
+}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{xltabular}{\linewidth}[]{@{}lcr@{}}
+\toprule\noalign{}
+Sinistra & Centro & Destra \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+a & b & c \\
+\end{xltabular}
+}
+
+\section{LaTeX grezzo}\label{latex-grezzo}
+
+Fine.
