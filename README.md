@@ -31,34 +31,96 @@ cargo build --release
 cp .env_example .env      # imposta OBSIDIAN_NOTES_DIR e gli altri path
 
 # dalla radice del progetto:
-./target/release/o2l build              # tutti i formati: B5J A4 Print2Up Screen
-./target/release/o2l build A4 Screen    # solo alcuni formati
+o2l build                    # formati predefiniti: A4 e Screen (come l'originale)
+o2l build A4 B5J Print2Up    # formati a scelta: A4, Screen, B5J, Print2Up
+o2l build --watch            # ricompila a ogni modifica di note e file LaTeX
 
-./target/release/o2l md-to-tex                      # MD_SOURCE_DIR -> CHAPTERS_DIR
-./target/release/o2l md-to-tex nota.md nota.tex     # una sola nota
-./target/release/o2l convert-images [CARTELLA]      # .webp -> .png
-./target/release/o2l filter < ast.json > out.json   # solo il filtro, su stdin/stdout
+o2l md-to-tex                      # MD_SOURCE_DIR -> CHAPTERS_DIR (solo note cambiate)
+o2l md-to-tex nota.md nota.tex     # una sola nota
+o2l convert-images [CARTELLA]      # .webp -> .png
+o2l filter < ast.json > out.json   # solo il filtro, su stdin/stdout
+o2l check-sync --upstream ../Obsidian-to-LaTex   # allineamento con l'originale
 ```
 
 `-C <DIR>` indica un'altra radice del progetto (default: cartella corrente). I PDF finiscono in `pdf/main-<formato>.pdf`, e `main.pdf` è il primo formato richiesto.
 
-La configurazione (`.env`) è identica all'originale: vedi `.env_example`. I path relativi sono riferiti alla radice del progetto.
+La configurazione (`.env`) è identica all'originale più `CACHE_DIR` (default `.o2l-cache`): vedi `.env_example`. I path relativi sono riferiti alla radice del progetto.
+
+### Opzioni di `build` e `md-to-tex`
+
+| Opzione | Effetto |
+|---|---|
+| `--force` | ignora la cache e rifà tutto |
+| `--only Nota1,Nota2` | converte solo quelle note (nome senza `.md`; errore se non esistono) |
+| `--keep-going` | una nota che non si converte non ferma la build: al suo posto un capitolo segnaposto (riquadro "Conversione fallita"), exit code 3 alla fine |
+| `-j N` | note convertite in parallelo (0 = un job per core) |
+| `--timeout S` | timeout in secondi di ogni processo esterno (default 600) |
+| `--watch` | (solo `build`) resta in attesa e ricompila; un errore non chiude il programma |
+| `-v` / `-q` | più / meno messaggi (globali; `-vv` = traccia) |
+
+Codici di uscita: `0` ok, `1` errore, `2` uso errato, `3` una o più note non convertite.
+
+### Build incrementale
+
+`o2l build` ricorda in `.o2l-cache/manifest.json` cosa ha già fatto:
+
+- **Note**: ogni capitolo `.tex` è rigenerato solo se cambia l'impronta SHA-256 della nota (insieme a versione di `o2l`, Pandoc e template). Le note eliminate dal vault perdono anche il loro capitolo e il collegamento.
+- **Formati**: un PDF è ricompilato solo se è cambiato qualcosa che lo riguarda (capitoli, immagini, font, copertina, `main.tex`, classe, opzioni). I formati sono compilati in cartelle di lavoro separate (`.o2l-cache/build/<formato>`).
+- **LuaLaTeX**: le passate si ripetono finché indice e riferimenti non cambiano più (massimo 4), non sempre due.
+- **Mermaid**: il PDF di un diagramma è nominato con l'MD5 del sorgente; si rigenerano solo i diagrammi modificati e quelli non più usati vengono eliminati.
+
+Un manifest illeggibile o scritto da un'altra versione viene scartato e si riparte da zero. Se qualcosa sembra "bloccato", `--force` o la cancellazione di `.o2l-cache/` ripristinano tutto.
+
+Pandoc e le note: gli avvisi di Pandoc sono mostrati, lo stderr è incluso nei messaggi d'errore, e ogni processo esterno ha un timeout.
 
 ## Sintassi supportata
 
-Uguale al progetto originale: callout Obsidian (`> [!note]`, `[!warning]`, `[!esempio]`, `[!quote]`...), callout `> [!aside]` (testo + immagine o grafico Mermaid), wikilink `![[img.png|300]]`, blocchi di codice con `listings`, diagrammi Mermaid, conversione `.webp` → `.png`. Esempi in `Obsidian-folder-example/Example.md`.
+Come il progetto originale: callout Obsidian (`> [!note]`, `[!warning]`, `[!esempio]`, `[!quote]`...), callout `> [!aside]` (testo + immagine o grafico Mermaid), wikilink `![[img.png|300]]`, blocchi di codice con `listings`, diagrammi Mermaid, conversione `.webp` → `.png`. Esempi in `Obsidian-folder-example/Example.md` e `tests/fixtures/Layout.md`.
+
+### Estensioni del porting
+
+**Due colonne** `[!2colum]` (alias `2col`, `2cols`, `2column`, `2columns`, `2colonne`): due colonne di pari larghezza separate da una riga `---`. Ogni colonna può contenere testo, immagini, codice, tabelle, grafici Mermaid e callout annidati.
+
+```markdown
+> [!2colum]
+> Testo, immagine o callout della colonna sinistra
+>
+> ---
+>
+> Contenuto della colonna destra
+```
+
+Le colonne non si spezzano tra due pagine (sono minipage): LaTeX le sposta intere, quindi evita colonne più alte di una pagina. Senza `---` il callout resta com'è e compare un avviso.
+
+**Aside solo testo** `> [!aside] 40%`: un riquadro stretto con bordo leggero (come le citazioni), con larghezza in percentuale (10–70%) o in px; senza dimensione il 55% della riga. Con `---` seguito da immagine o Mermaid resta l'aside con figura laterale di prima.
+
+Il LaTeX di queste estensioni è in `build/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
+
+## Allineamento con l'originale
+
+`UPSTREAM.json` registra l'impronta di classe, template e font copiati dall'originale. Dopo aver aggiornato l'originale:
+
+```bash
+o2l check-sync --upstream ../Obsidian-to-LaTex          # elenca differenze (exit 1 se non allineato)
+cp ../Obsidian-to-LaTex/build/unina_doc_class.cls build/ # ...e gli altri file segnalati
+o2l check-sync --upstream ../Obsidian-to-LaTex --update --commit <sha>
+```
 
 ## Test
 
 ```bash
-cargo test
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-I test di integrazione confrontano l'output con i file `tests/fixtures/*.expected.tex`, generati dalla pipeline originale (bash + Lua) sulle stesse note. Se Pandoc manca o è troppo vecchio, quei test vengono saltati.
+I test di integrazione confrontano l'output con `tests/fixtures/*.expected.tex`: `Complete` ed `Example` sono stati verificati sulla pipeline originale (bash + Lua); `Layout` copre le estensioni. I test della build usano un finto `lualatex` e `mmdc`, quindi non serve TeX. Se Pandoc manca o è troppo vecchio (serve ≥ 3.8), i test che lo usano vengono saltati.
+
+L'integrazione continua (`.github/workflows/ci.yml`) esegue formattazione, clippy e test (la compilazione reale con LuaLaTeX è un job manuale). `check-sync` va lanciato in locale: richiede una copia dell'originale.
 
 ## Differenze rispetto all'originale
 
 - `\usepackage[opzioni]{pacchetto}` scritto a mano nel corpo di una nota viene rimosso del tutto; l'originale rimuoveva solo la forma senza opzioni e lasciava intatta quella con le opzioni (con LaTeX darebbe errore nel corpo del documento).
 - Negli escape dei titoli dei callout, `\`, `~` e `^` producono comandi LaTeX validi (`\textbackslash{}`, `\textasciitilde{}`, `\textasciicircum{}`) invece di sequenze che LaTeX leggeva come accenti.
 - `lstlanguages` nei metadati YAML funziona anche con Pandoc 3.8 (nell'originale `pandoc.utils.to_table` non esiste e il filtro andava in errore).
+- Formati predefiniti `A4` e `Screen`, come nell'originale; `B5J` e `Print2Up` si richiedono esplicitamente.
+- Build incrementale, conversione parallela, `--watch`, `--keep-going`, timeout e `check-sync` sono aggiunte del porting.
 - `package-lock.json` non è incluso: conteneva path locali dell'autore.

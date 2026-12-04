@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Pandoc recente (serve >= 3.8)
+        run: |
+          curl -sSL -o pandoc.deb https://github.com/jgm/pandoc/releases/download/3.8.2.1/pandoc-3.8.2.1-1-amd64.deb
+          sudo dpkg -i pandoc.deb
+          pandoc --version | head -1
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  # Compilazione reale (LuaLaTeX + Mermaid): lenta, solo a richiesta.
+  e2e:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: TeX Live e Pandoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y texlive-luatex texlive-latex-extra texlive-fonts-extra texlive-lang-italian texlive-science latexmk
+          curl -sSL -o pandoc.deb https://github.com/jgm/pandoc/releases/download/3.8.2.1/pandoc-3.8.2.1-1-amd64.deb
+          sudo dpkg -i pandoc.deb
+      - run: cargo build --release
+      - name: Build dell'esempio
+        run: |
+          cp .env_example .env
+          sed -i 's|^OBSIDIAN_NOTES_DIR=.*|OBSIDIAN_NOTES_DIR="Obsidian-folder-example"|' .env
+          ./target/release/o2l build A4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf
+          path: pdf/
