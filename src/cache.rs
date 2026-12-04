@@ -41,10 +41,12 @@ pub fn sha256_hex(parts: &[&[u8]]) -> String {
 
 pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +110,10 @@ impl Manifest {
             fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self).expect("serializzazione"))?;
+        fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(self).expect("serializzazione"),
+        )?;
         fs::rename(&tmp, path)
     }
 }
@@ -147,7 +152,12 @@ fn add_tree(hasher: &mut Sha256, root: &Path, recursive: bool, only_ext: Option<
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        hasher.update(path.strip_prefix(root).unwrap_or(path).to_string_lossy().as_bytes());
+        hasher.update(
+            path.strip_prefix(root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .as_bytes(),
+        );
         hasher.update(meta.len().to_le_bytes());
         hasher.update(mtime.to_le_bytes());
         hasher.update([0u8]);
@@ -203,7 +213,8 @@ mod tests {
         assert!(Manifest::load(&path).chapters.is_empty());
 
         let mut m = Manifest::default();
-        m.chapters.insert("a.tex".into(), ChapterEntry { hash: "h".into() });
+        m.chapters
+            .insert("a.tex".into(), ChapterEntry { hash: "h".into() });
         m.builds.insert("A4".into(), "fp".into());
         m.save(&path).unwrap();
         let back = Manifest::load(&path);
@@ -211,14 +222,19 @@ mod tests {
         assert_eq!(back.builds["A4"], "fp");
 
         // versione del programma diversa -> scartato
-        let text = fs::read_to_string(&path).unwrap().replace(env!("CARGO_PKG_VERSION"), "0.0.0-old");
+        let text = fs::read_to_string(&path)
+            .unwrap()
+            .replace(env!("CARGO_PKG_VERSION"), "0.0.0-old");
         fs::write(&path, text).unwrap();
         assert!(Manifest::load(&path).chapters.is_empty());
 
         // formato diverso -> scartato
-        let mut m = Manifest::default();
-        m.format = MANIFEST_FORMAT + 1;
-        m.chapters.insert("a.tex".into(), ChapterEntry { hash: "h".into() });
+        let mut m = Manifest {
+            format: MANIFEST_FORMAT + 1,
+            ..Manifest::default()
+        };
+        m.chapters
+            .insert("a.tex".into(), ChapterEntry { hash: "h".into() });
         m.save(&path).unwrap();
         assert!(Manifest::load(&path).chapters.is_empty());
 
@@ -239,8 +255,16 @@ mod tests {
         let cfg = Config::load(root, false).unwrap();
 
         let base = latex_fingerprint(&cfg, "A4", "a4paper");
-        assert_eq!(base, latex_fingerprint(&cfg, "A4", "a4paper"), "deterministica");
-        assert_ne!(base, latex_fingerprint(&cfg, "Screen", "a4paper"), "formato");
+        assert_eq!(
+            base,
+            latex_fingerprint(&cfg, "A4", "a4paper"),
+            "deterministica"
+        );
+        assert_ne!(
+            base,
+            latex_fingerprint(&cfg, "Screen", "a4paper"),
+            "formato"
+        );
         assert_ne!(base, latex_fingerprint(&cfg, "A4", "a5paper"), "carta");
 
         // un capitolo cambia (dimensione diversa)
@@ -250,7 +274,11 @@ mod tests {
 
         // nuova immagine
         fs::write(root.join("Images/i.png"), "p").unwrap();
-        assert_ne!(changed, latex_fingerprint(&cfg, "A4", "a4paper"), "immagine aggiunta");
+        assert_ne!(
+            changed,
+            latex_fingerprint(&cfg, "A4", "a4paper"),
+            "immagine aggiunta"
+        );
 
         // un file non LaTeX nella radice non conta
         let before = latex_fingerprint(&cfg, "A4", "a4paper");

@@ -253,7 +253,9 @@ pub struct NoteFile {
 pub fn list_notes(dir: &Path) -> Result<(Vec<NoteFile>, Vec<String>)> {
     let mut notes = Vec::new();
     let mut broken = Vec::new();
-    for entry in fs::read_dir(dir).with_context(|| format!("impossibile leggere {}", dir.display()))? {
+    for entry in
+        fs::read_dir(dir).with_context(|| format!("impossibile leggere {}", dir.display()))?
+    {
         let entry = entry?;
         let name = entry.file_name();
         let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".md")) else {
@@ -261,7 +263,10 @@ pub fn list_notes(dir: &Path) -> Result<(Vec<NoteFile>, Vec<String>)> {
         };
         let path = entry.path();
         match path.metadata() {
-            Ok(m) if m.is_file() => notes.push(NoteFile { stem: stem.to_string(), path }),
+            Ok(m) if m.is_file() => notes.push(NoteFile {
+                stem: stem.to_string(),
+                path,
+            }),
             Ok(_) => {}
             Err(_) if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) => {
                 broken.push(stem.to_string())
@@ -276,7 +281,9 @@ pub fn list_notes(dir: &Path) -> Result<(Vec<NoteFile>, Vec<String>)> {
 
 /// `Nota` o `Nota.md` -> `Nota`.
 fn normalize_note_name(name: &str) -> &str {
-    name.trim().strip_suffix(".md").unwrap_or_else(|| name.trim())
+    name.trim()
+        .strip_suffix(".md")
+        .unwrap_or_else(|| name.trim())
 }
 
 /// Scrive `content` solo se diverso da quello presente (la data di modifica
@@ -314,7 +321,11 @@ impl Converter {
             if !out.status.success() {
                 bail!("`pandoc --version` non riuscito: {}", out.stderr_text());
             }
-            String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").to_string()
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string()
         };
         let template_bytes = fs::read(&template)?;
         let config_hash = sha256_hex(&[
@@ -326,7 +337,12 @@ impl Converter {
         ]);
         debug!("{version}; impronta configurazione {}", &config_hash[..12]);
 
-        Ok(Converter { template, _tmp: tmp, config_hash, timeout })
+        Ok(Converter {
+            template,
+            _tmp: tmp,
+            config_hash,
+            timeout,
+        })
     }
 
     /// Esegue pandoc; in caso di errore include nel messaggio lo stderr, in caso
@@ -341,7 +357,11 @@ impl Converter {
             return Err(anyhow!(
                 "pandoc è terminato con {}{}",
                 out.status,
-                if detail.is_empty() { String::new() } else { format!(":\n{detail}") }
+                if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(":\n{detail}")
+                }
             ));
         }
         for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
@@ -397,7 +417,8 @@ impl Converter {
         let markdown = fs::read_to_string(&real_input)
             .with_context(|| format!("impossibile leggere {} (UTF-8?)", real_input.display()))?;
 
-        let tex = self.convert_markdown(&fix_callout_tables(&markdown), &input.display().to_string())?;
+        let tex =
+            self.convert_markdown(&fix_callout_tables(&markdown), &input.display().to_string())?;
         write_if_changed(output, &tex)?;
         info!("Convertito: {} -> {}", input.display(), output.display());
         Ok(())
@@ -412,7 +433,13 @@ impl Converter {
         let hash = self.note_hash(&preprocessed);
 
         let key = out.to_string_lossy();
-        if !force && out.is_file() && known.chapters.get(key.as_ref()).is_some_and(|e| e.hash == hash) {
+        if !force
+            && out.is_file()
+            && known
+                .chapters
+                .get(key.as_ref())
+                .is_some_and(|e| e.hash == hash)
+        {
             return Outcome::Unchanged;
         }
         match self
@@ -461,7 +488,9 @@ impl Converter {
             .collect();
 
         let jobs = if opts.jobs == 0 {
-            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
         } else {
             opts.jobs
         };
@@ -575,14 +604,20 @@ mod tests {
     fn longtable_becomes_xltabular_with_y_columns() {
         let tex = "\\begin{longtable}[]{@{}lll@{}}\n\\toprule\n\\end{longtable}\n";
         let out = postprocess(tex);
-        assert!(out.contains("\\begin{xltabular}{\\linewidth}[]{@{}YYY@{}}"), "{out}");
+        assert!(
+            out.contains("\\begin{xltabular}{\\linewidth}[]{@{}YYY@{}}"),
+            "{out}"
+        );
         assert!(out.contains("\\end{xltabular}"));
     }
 
     #[test]
     fn only_column_spec_letters_are_replaced() {
         let tex = "@{}ll@{} e ancora la lettera l in @{}lcr@{}";
-        assert_eq!(widen_columns(tex), "@{}YY@{} e ancora la lettera l in @{}lcr@{}");
+        assert_eq!(
+            widen_columns(tex),
+            "@{}YY@{} e ancora la lettera l in @{}lcr@{}"
+        );
     }
 
     #[test]
@@ -618,7 +653,10 @@ mod tests {
     #[test]
     fn placeholder_is_valid_and_escaped() {
         let p = failure_placeholder("Nota_1", "pandoc è terminato con 64\nseconda riga");
-        assert!(p.starts_with("\\chapter{Nota\\_1}\n\\begin{errorbox}{Conversione fallita}"), "{p}");
+        assert!(
+            p.starts_with("\\chapter{Nota\\_1}\n\\begin{errorbox}{Conversione fallita}"),
+            "{p}"
+        );
         assert!(p.contains("pandoc è terminato con 64\n"));
         assert!(!p.contains("seconda riga"));
         assert!(p.trim_end().ends_with("\\end{errorbox}"));

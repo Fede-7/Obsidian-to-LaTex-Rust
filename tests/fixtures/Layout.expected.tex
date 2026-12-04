@@ -1,0 +1,122 @@
+% Frammento LaTeX per i capitoli inclusi con \input.
+% Usare con: pandoc --top-level-division=chapter --listings
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\passthrough}[1]{#1}
+
+\chapter{Layout}\label{layout}
+
+\section{Due colonne}\label{due-colonne}
+
+\begin{ubtwocol}
+
+Testo della \textbf{colonna sinistra}.
+
+\begin{itemize}
+\tightlist
+\item
+  uno
+\item
+  due
+\end{itemize}
+
+\ubtwocolsplit
+
+Testo della colonna destra.
+
+\begin{ubcode}{Python}{Python}
+print("ciao")
+\end{ubcode}
+
+\end{ubtwocol}
+
+\begin{ubtwocol}
+
+\ubcolimg[200px]{foto.png}
+
+\ubtwocolsplit
+
+\ubcolimg{altra.png}
+
+\end{ubtwocol}
+
+\begin{ubtwocol}
+
+\begin{infobox}{Titolo}Callout a sinistra.
+
+\end{infobox}
+
+\ubtwocolsplit
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{xltabular}{\linewidth}[]{@{}YY@{}}
+\toprule\noalign{}
+A & B \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 2 \\
+\end{xltabular}
+}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+Un secondo filetto resta nella colonna destra.
+
+\end{ubtwocol}
+
+\begin{ubtwocol}
+
+Prima riga nel paragrafo del tag.
+
+\ubtwocolsplit
+
+\begin{mermaid}
+flowchart LR
+  A --> B
+\end{mermaid}
+
+\end{ubtwocol}
+
+\begin{quote}
+{[}!2colum{]} Senza separatore: resta un normale blockquote.
+\end{quote}
+
+\section{Aside solo testo}\label{aside-solo-testo}
+
+\begin{ubasidet}{0.550\linewidth}
+
+Riquadro di solo testo, larghezza predefinita.
+
+\end{ubasidet}
+
+\begin{ubasidet}{0.400\linewidth}
+
+Riquadro stretto al 40\%.
+
+Secondo paragrafo con \ubcolimg[80px]{piccola.png} immagine nel testo.
+
+\end{ubasidet}
+
+\begin{ubasidet}{250px}
+
+Larghezza in pixel.
+
+\end{ubasidet}
+
+\section{Aside invariati}\label{aside-invariati}
+
+\begin{ubaside}{100px}{aside.png}
+
+Testo e immagine.
+
+\end{ubaside}
+
+\begin{quote}
+{[}!aside{]} Dopo la riga manca il contenuto.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+solo testo
+\end{quote}

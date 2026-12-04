@@ -54,7 +54,15 @@ Secondo paragrafo dentro il callout.
 
 \end{infobox}
 
-\begin{infobox}{Nota}- punto uno - punto due
+\begin{infobox}{Nota}
+
+\begin{itemize}
+\tightlist
+\item
+  punto uno
+\item
+  punto due
+\end{itemize}
 
 \end{infobox}
 
@@ -136,7 +144,11 @@ Testo con larghezza al 40\%.
 
 \begin{ubaside}{auto}{senza-misura.png}
 
-- elenco nel testo
+\begin{itemize}
+\tightlist
+\item
+  elenco nel testo
+\end{itemize}
 
 \end{ubaside}
 
@@ -151,13 +163,6 @@ flowchart LR
 \end{mermaid}
 
 \end{ubasidem}
-
-\begin{quote}
-{[}!aside{]} Aside senza linea orizzontale. \begin{figure}[H]
-\centering
-\includegraphics[width=50px, keepaspectratio]{orfana.png}
-\end{figure}
-\end{quote}
 
 \section{Immagini}\label{immagini}
 
@@ -255,6 +260,35 @@ Sinistra & Centro & Destra \\
 a & b & c \\
 \end{xltabular}
 }
+
+\section{Upstream recenti}\label{upstream-recenti}
+
+\begin{ubcode}{Rust}{Rust}
+fn main() {
+    println!("Ciao, mondo");
+}
+\end{ubcode}
+
+\begin{ubcode}{Rust}{Rust}
+let x: u32 = 1;
+\end{ubcode}
+
+\begin{ubcode}{Python}{Python}
+print("perch(*@é@*) (*@→@*) (*@è@*) cos(*@ì@*)")  # commento con accenti
+\end{ubcode}
+
+Codice inline \passthrough{\lstinline!ascii!}, con accento
+{\JetBrains città} e freccia {\JetBrains a → b} nella stessa frase.
+
+Elenco subito dopo il testo:
+
+\begin{itemize}
+\tightlist
+\item
+  uno
+\item
+  due
+\end{itemize}
 
 \section{LaTeX grezzo}\label{latex-grezzo}
 

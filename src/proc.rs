@@ -30,9 +30,13 @@ impl Output {
 /// quelli che ha avviato vengono terminati e il risultato è un errore.
 pub fn run(mut cmd: Command, stdin: Option<Vec<u8>>, timeout: Option<Duration>) -> Result<Output> {
     let name = cmd.get_program().to_string_lossy().into_owned();
-    cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
     // gruppo di processi proprio: allo scadere si termina anche chi il processo ha avviato
     // (lualatex -> mmdc -> chromium), che altrimenti terrebbe aperte le pipe
     #[cfg(unix)]
@@ -64,7 +68,10 @@ pub fn run(mut cmd: Command, stdin: Option<Vec<u8>>, timeout: Option<Duration>) 
     let deadline = timeout.map(|t| Instant::now() + t);
     let mut pause = Duration::from_millis(1);
     let status = loop {
-        if let Some(status) = child.try_wait().with_context(|| format!("attesa di `{name}`"))? {
+        if let Some(status) = child
+            .try_wait()
+            .with_context(|| format!("attesa di `{name}`"))?
+        {
             break Some(status);
         }
         if deadline.is_some_and(|d| Instant::now() >= d) {
@@ -89,7 +96,11 @@ pub fn run(mut cmd: Command, stdin: Option<Vec<u8>>, timeout: Option<Duration>) 
     }
     let stdout = out_thread.join().unwrap_or_default();
     let stderr = err_thread.join().unwrap_or_default();
-    Ok(Output { status, stdout, stderr })
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// Termina il processo e, su Unix, tutto il suo gruppo.
@@ -139,7 +150,12 @@ mod tests {
 
     #[test]
     fn large_output_does_not_deadlock() {
-        let out = run(sh("yes x | head -c 3000000; yes y | head -c 3000000 >&2"), None, None).unwrap();
+        let out = run(
+            sh("yes x | head -c 3000000; yes y | head -c 3000000 >&2"),
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(out.stdout.len(), 3_000_000);
         assert_eq!(out.stderr.len(), 3_000_000);
     }
@@ -157,7 +173,9 @@ mod tests {
 
     #[test]
     fn missing_program_is_a_clear_error() {
-        let err = run(Command::new("o2l-non-esiste"), None, None).err().unwrap();
+        let err = run(Command::new("o2l-non-esiste"), None, None)
+            .err()
+            .unwrap();
         assert!(err.to_string().contains("o2l-non-esiste"));
     }
 

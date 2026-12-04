@@ -2,11 +2,23 @@ use std::{
     io::{self, Read},
     path::PathBuf,
     process::ExitCode,
+    sync::{atomic::AtomicBool, Arc},
+    time::Duration,
 };
 
-use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
-use obsidian_to_latex::{build, config::Config, convert::Converter, filter, images};
+use anyhow::{bail, Context, Result};
+use clap::{Args, Parser, Subcommand};
+use obsidian_to_latex::{
+    build::{self, BuildOptions},
+    cache::Manifest,
+    config::Config,
+    convert::{ConvertOptions, Converter, NotesFailed},
+    filter, images, logging, sync, watch,
+};
+use tracing::{error, info};
+
+/// Codici di uscita: 0 ok, 1 errore, 2 uso errato (clap), 3 note non convertite.
+const EXIT_NOTES_FAILED: u8 = 3;
 
 /// Converte note Obsidian in un documento LaTeX (Pandoc + LuaLaTeX + Mermaid).
 #[derive(Parser)]
@@ -16,16 +28,66 @@ struct Cli {
     #[arg(short = 'C', long, global = true, value_name = "DIR")]
     project_dir: Option<PathBuf>,
 
+    /// Più dettagli (-v debug, -vv traccia)
+    #[arg(short, long, global = true, action = clap::ArgAction::Count)]
+    verbose: u8,
+
+    /// Meno messaggi (-q solo avvisi ed errori, -qq solo errori)
+    #[arg(short, long, global = true, action = clap::ArgAction::Count)]
+    quiet: u8,
+
     #[command(subcommand)]
     command: Command,
 }
 
+/// Opzioni comuni alla conversione delle note.
+#[derive(Args, Clone)]
+struct ConvertArgs {
+    /// Riconverte tutto, ignorando la cache
+    #[arg(long)]
+    force: bool,
+
+    /// Solo queste note (nome senza .md, separate da virgola o ripetute)
+    #[arg(long, value_name = "NOTA", value_delimiter = ',')]
+    only: Vec<String>,
+
+    /// Non fermarti alla prima nota fallita: scrive un capitolo segnaposto e prosegue (exit code 3 alla fine)
+    #[arg(long)]
+    keep_going: bool,
+
+    /// Note convertite in parallelo (0 = tanti quanti i core)
+    #[arg(short, long, default_value_t = 0, value_name = "N")]
+    jobs: usize,
+
+    /// Timeout in secondi di ogni processo esterno (pandoc, lualatex, npm)
+    #[arg(long, default_value_t = 600, value_name = "SECONDI")]
+    timeout: u64,
+}
+
+impl ConvertArgs {
+    fn options(&self) -> ConvertOptions {
+        ConvertOptions {
+            force: self.force,
+            only: self.only.clone(),
+            keep_going: self.keep_going,
+            jobs: self.jobs,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
-    /// Collega le note, le converte in capitoli e compila i PDF
+    /// Collega le note, le converte in capitoli e compila i PDF (solo ciò che è cambiato)
     Build {
-        /// Formati da generare: B5J, A4, Print2Up, Screen (default: tutti)
+        /// Formati da generare: A4, Screen, B5J, Print2Up (default: A4 e Screen)
         formats: Vec<String>,
+
+        #[command(flatten)]
+        convert: ConvertArgs,
+
+        /// Dopo la build resta in attesa e ricompila a ogni modifica di note e file LaTeX
+        #[arg(long)]
+        watch: bool,
     },
     /// Converte note Markdown in frammenti .tex
     MdToTex {
@@ -33,6 +95,9 @@ enum Command {
         input: Option<PathBuf>,
         /// File .tex o cartella di destinazione (default: CHAPTERS_DIR)
         output: Option<PathBuf>,
+
+        #[command(flatten)]
+        convert: ConvertArgs,
     },
     /// Converte i file .webp in .png
     ConvertImages {
@@ -41,14 +106,33 @@ enum Command {
     },
     /// Filtro Pandoc: legge l'AST JSON da stdin e scrive quello trasformato su stdout
     Filter,
+    /// Confronta classe, template e font con il progetto originale
+    CheckSync {
+        /// Cartella del progetto originale (Obsidian-to-LaTex)
+        #[arg(long, value_name = "DIR")]
+        upstream: PathBuf,
+        /// Registra le impronte attuali dell'originale in UPSTREAM.json
+        #[arg(long)]
+        update: bool,
+        /// Commit dell'originale da annotare con --update
+        #[arg(long, default_value = "", value_name = "SHA")]
+        commit: String,
+    },
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    logging::init(cli.verbose, cli.quiet);
+    match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Errore: {e:#}");
-            ExitCode::FAILURE
+            if e.downcast_ref::<NotesFailed>().is_some() {
+                error!("{e}");
+                ExitCode::from(EXIT_NOTES_FAILED)
+            } else {
+                error!("{e:#}");
+                ExitCode::FAILURE
+            }
         }
     }
 }
@@ -60,13 +144,33 @@ fn run(cli: Cli) -> Result<()> {
     };
 
     match cli.command {
-        Command::Build { formats } => {
+        Command::Build {
+            formats,
+            convert,
+            watch,
+        } => {
             let cfg = Config::load(&project_dir, true)?;
-            build::run(&cfg, &formats)
+            let opts = BuildOptions {
+                formats,
+                convert: convert.options(),
+                timeout: Duration::from_secs(convert.timeout),
+                force: convert.force,
+            };
+            // formato e opzioni errati prima di qualunque effetto collaterale
+            build::resolve_formats(&opts.formats)?;
+            if watch {
+                watch_build(&cfg, &opts)
+            } else {
+                build::run(&cfg, &opts).map(|_| ())
+            }
         }
-        Command::MdToTex { input, output } => {
+        Command::MdToTex {
+            input,
+            output,
+            convert,
+        } => {
             let cfg = Config::load(&project_dir, false)?;
-            md_to_tex(&cfg, input, output)
+            md_to_tex(&cfg, input, output, &convert)
         }
         Command::ConvertImages { dir } => {
             let cfg = Config::load(&project_dir, false)?;
@@ -80,20 +184,103 @@ fn run(cli: Cli) -> Result<()> {
             serde_json::to_writer(io::stdout().lock(), &doc)?;
             Ok(())
         }
+        Command::CheckSync {
+            upstream,
+            update,
+            commit,
+        } => {
+            let root = project_dir
+                .canonicalize()
+                .with_context(|| project_dir.display().to_string())?;
+            check_sync(&root, &upstream, update, &commit)
+        }
     }
 }
 
-fn md_to_tex(cfg: &Config, input: Option<PathBuf>, output: Option<PathBuf>) -> Result<()> {
-    let converter = Converter::new(&cfg.build_dir)?;
+fn watch_build(cfg: &Config, opts: &BuildOptions) -> Result<()> {
+    let report = |result: Result<build::BuildReport>| match result {
+        Ok(r) => info!(
+            "Pronto ({} compilati, {} invariati). In attesa di modifiche…",
+            r.built.len(),
+            r.skipped.len()
+        ),
+        // in modalità watch un errore non chiude il programma: si corregge e si salva di nuovo
+        Err(e) => error!("{e:#}\nIn attesa di modifiche…"),
+    };
+    report(build::run(cfg, opts));
+
+    let mut paths = vec![cfg.project_dir.clone()];
+    paths.push(cfg.obsidian_dir()?);
+    paths.dedup();
+    watch::watch(
+        &paths,
+        Duration::from_millis(700),
+        Arc::new(AtomicBool::new(false)),
+        || {
+            info!("Modifiche rilevate: ricompilo");
+            report(build::run(cfg, opts));
+        },
+    )
+}
+
+fn md_to_tex(
+    cfg: &Config,
+    input: Option<PathBuf>,
+    output: Option<PathBuf>,
+    args: &ConvertArgs,
+) -> Result<()> {
+    let converter = Converter::new(&cfg.build_dir, Duration::from_secs(args.timeout))?;
     let input = input.unwrap_or_else(|| cfg.md_dir.clone());
 
     if input.is_dir() {
         let output = output.unwrap_or_else(|| cfg.chapters_dir.clone());
-        return converter.convert_dir(&input, &output);
+        let manifest_path = Manifest::path(cfg);
+        let mut manifest = Manifest::load(&manifest_path);
+        let report = converter.convert_dir(&input, &output, &mut manifest, &args.options());
+        manifest.save(&manifest_path)?;
+        let report = report?;
+        if !report.failed.is_empty() {
+            return Err(NotesFailed(report.failed).into());
+        }
+        return Ok(());
     }
     if !input.is_file() {
-        anyhow::bail!("File non trovato: {}", input.display());
+        bail!("File non trovato: {}", input.display());
     }
-    let output = output.unwrap_or_else(|| input.with_extension("tex"));
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("nota");
+    let output = output.unwrap_or_else(|| input.with_file_name(format!("{stem}.tex")));
     converter.convert_file(&input, &output)
+}
+
+fn check_sync(
+    root: &std::path::Path,
+    upstream: &std::path::Path,
+    update: bool,
+    commit: &str,
+) -> Result<()> {
+    let report = sync::check(root, upstream)?;
+    for (label, list) in [
+        ("DIVERSO dall'originale", &report.differs),
+        ("MANCANTE (c'è nell'originale)", &report.missing),
+        ("IN PIÙ (non c'è nell'originale)", &report.extra),
+        (
+            "originale cambiato dopo UPSTREAM.json",
+            &report.upstream_changed,
+        ),
+    ] {
+        for path in list {
+            println!("{label}: {path}");
+        }
+    }
+    if update {
+        let path = sync::record(root, upstream, commit)?;
+        println!("Impronte registrate in {}", path.display());
+        return Ok(());
+    }
+    if report.is_clean() {
+        println!("Allineato con l'originale.");
+        Ok(())
+    } else {
+        bail!("il progetto non è allineato con l'originale (vedi sopra)")
+    }
 }

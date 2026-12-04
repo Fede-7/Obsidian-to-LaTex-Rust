@@ -181,12 +181,11 @@ fn image_spec(node: &Value) -> Option<ImageSpec> {
     let src = webp_to_png(target.get(0).and_then(Value::as_str).unwrap_or(""));
     let title = target.get(1).and_then(Value::as_str).unwrap_or("");
 
-    let (width, height) = match parse_dimensions(title)
-        .or_else(|| parse_dimensions(&caption_text(caption)))
-    {
-        Some((w, h)) => (Some(w), h),
-        None => (None, None),
-    };
+    let (width, height) =
+        match parse_dimensions(title).or_else(|| parse_dimensions(&caption_text(caption))) {
+            Some((w, h)) => (Some(w), h),
+            None => (None, None),
+        };
     Some(ImageSpec { src, width, height })
 }
 
