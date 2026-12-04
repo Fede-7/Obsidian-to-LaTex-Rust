@@ -28,6 +28,11 @@
 %% ------------------------------------------------------------
 \RequirePackage{iftex}
 \RequireLuaTeX
+% Avvisi innocui che sporcano il log (nessun effetto sul PDF)
+\RequirePackage{silence}
+\WarningFilter{microtype}{Unknown slot number of character}
+\WarningFilter{latex}{Label(s) may have changed}
+
 \RequirePackage[svgnames]{xcolor}
 \RequirePackage{etoolbox}
 \RequirePackage{graphicx}
@@ -53,7 +58,7 @@
 \RequirePackage{listings}
 \RequirePackage{lstautogobble}
 \RequirePackage{lstfiracode}
-\RequirePackage[htt]{hyphenat}
+\RequirePackage{hyphenat}
 \RequirePackage{microtype}
 \RequirePackage{pdfpages}
 \RequirePackage[hidelinks]{hyperref}
@@ -70,6 +75,11 @@
                 shapes.geometric, calc, automata,
                 decorations.pathreplacing, decorations.pathmorphing}
 \tcbuselibrary{skins,breakable,listings}
+
+\RequirePackage[toc]{multitoc}
+\renewcommand*{\multicolumntoc}{2} % Forza l'indice a 2 colonne
+\setlength{\columnsep}{25pt}        % Opzionale: regola lo spazio tra le due colonne
+
 
 %% ------------------------------------------------------------
 %%  Colori
@@ -200,13 +210,38 @@
 % JetBrains Mono NL: usato SOLO per il codice (listings, \lstinline, \texttt).
 % Non si usa \setmonofont: cambierebbe il monospace ovunque (url, verbatim, ...).
 % Nome = base del file: JetBrainsMonoNL-{Regular,Bold,Italic,BoldItalic}.ttf
+\directlua{
+  luaotfload.add_fallback("ubfallback", {
+    "Noto Sans:mode=harf",
+    "Noto Sans Devanagari:mode=harf",
+    "Noto Sans CJK SC:mode=harf",
+    "Noto Sans Arabic:mode=harf",
+    "Noto Sans Symbols:mode=harf",
+    "Noto Sans Symbols 2:mode=harf",
+    "DejaVu Sans:mode=harf"
+  })
+}
+
 \ub@newfont\JetBrains{JetBrainsMonoNL}{JetBrainsMonoNL-Regular}{ttf}{%
   UprightFont=*-Regular, BoldFont=*-Bold,
-  ItalicFont=*-Italic, BoldItalicFont=*-BoldItalic}
+  ItalicFont=*-Italic, BoldItalicFont=*-BoldItalic,
+  RawFeature={fallback=ubfallback}}
+
 % Se il font manca, il codice ripiega sul monospace standard (non su sans)
 \IfFileExists{\ub@fontdir JetBrainsMonoNL-Regular.ttf}{}{\renewcommand\JetBrains{\ttfamily}}
 % \texttt (usato da Pandoc per il codice inline nei titoli) -> JetBrains
 \DeclareTextFontCommand{\texttt}{\JetBrains}
+
+% Fallback per il testo normale (cirillico, devanagari, ...)
+\directlua{
+  luaotfload.add_fallback("ubmain", {
+    "DejaVu Serif:mode=harf",
+    "Noto Serif Devanagari:mode=harf",
+    "Noto Sans Devanagari:mode=harf",
+    "Noto Sans:mode=harf"
+  })
+}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=ubmain}]
 
 %% Icone (solo quelle usate). \char"XXXX\relax: il \relax chiude la costante.
 \newcommand\ub@moon[1]{{\IcoMoon\char"#1\relax}}
@@ -408,7 +443,7 @@
 %%  \coverpage{<corpo anno>}{<anno>}{<corpo titolo>}{<titolo>}
 %% ------------------------------------------------------------
 \providecommand\ubsrcdir{sources/}   % sovrascritto da build.sh (SOURCES_DIR)
-\providecommand\ub@logo{\ubsrcdir uni_logo_example.pdf}
+\providecommand\ub@logo{\ubsrcdir uni_logo.pdf}
 
 \tikzset{
   mpath/.style={fill=#1, draw=#1, line width=0pt},
@@ -1125,6 +1160,38 @@
   morekeywords=[2]{bg,text,border,p,m,mx,my,px,py,pt,pb,pl,pr,w,h,max,min,flex,grid,items,justify,content,between,around,center,auto,row,col,gap,order,grow,shrink,basis,full,none,block,inline,hidden,visible,collapse,static,fixed,absolute,relative,sticky,inset,top,right,bottom,left,z,overflow,truncate,ellipsis,clip,scroll,rounded,shadow,opacity,transform,scale,rotate,translate,skew,transition,duration,ease,delay,animate,spin,ping,pulse,bounce,filter,blur,brightness,contrast,drop,grayscale,container,sm,md,lg,xl,screen,dark,light,group,hover,focus,active,visited,target,first,last,only,odd,even,checked,disabled,placeholder,prose,xs,s,base,2xl,3xl,4xl,5xl,6xl,7xl,8xl,9xl,transparent,current,black,white,gray,red,orange,yellow,green,teal,cyan,sky,blue,indigo,violet,purple,fuchsia,pink,rose,slate,zinc,neutral,stone,amber,lime,inherit,from,via,to,fill,stroke,accent,primary,secondary,success,warning,error,info,backdrop,sepia,invert,saturate,hue},
   keywordstyle=[2]\color{CodeFunction}\ub@kwb,
 }
+
+% --- Rust: non presente in listings ---
+\lstdefinelanguage{Rust}{
+  sensitive=true,
+  alsoletter={_!},
+  keywords={%
+    as,async,await,break,const,continue,crate,dyn,else,enum,extern,%
+    fn,for,if,impl,in,let,loop,match,mod,move,mut,pub,ref,return,%
+    Self,self,static,struct,super,trait,type,union,unsafe,use,%
+    where,while,%
+  },
+  keywords=[2]{%
+    bool,char,str,String,f32,f64,i8,i16,i32,i64,i128,isize,%
+    u8,u16,u32,u64,u128,usize,Vec,Option,Result,Box,Rc,Arc,%
+    HashMap,HashSet,BTreeMap,BTreeSet,Cow,Path,PathBuf,%
+  },
+  keywords=[3]{true,false},
+  keywords=[4]{%
+    assert!,assert_eq!,format!,panic!,print!,println!,eprint!,eprintln!,%
+    write!,writeln!,vec!,macro_rules!,todo!,unreachable!,%
+  },
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+  morestring=[b]',           % char letterali e lifetime ('a)
+  keywordstyle=\ub@kwb\color{CodeKeyword},
+  keywordstyle=[2]\color{CodeType},
+  keywordstyle=[3]\color{CodeNumber},
+  keywordstyle=[4]\color{CodeFunction},
+  commentstyle=\color{CodeComment}\itshape,
+  stringstyle=\color{CodeString},
+}[keywords,comments,strings]
 
 %% ------------------------------------------------------------
 %%  Matematica

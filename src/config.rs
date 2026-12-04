@@ -24,8 +24,10 @@ pub struct Config {
     pub chapters_dir: PathBuf,
     /// PDF finali (`PDF_DIR`).
     pub pdf_dir: PathBuf,
-    /// Sorgenti e PDF dei diagrammi Mermaid (`MERMAID_DIR`).
+    /// Sorgenti e PDF dei diagrammi Mermaid, una sottocartella per formato (`MERMAID_DIR`).
     pub mermaid_dir: PathBuf,
+    /// Cache della build incrementale: manifest e cartelle di lavoro LaTeX (`CACHE_DIR`).
+    pub cache_dir: PathBuf,
     /// Font (`FONTS_DIR`).
     pub fonts_dir: PathBuf,
     /// Immagini (`IMAGES_DIR`).
@@ -83,6 +85,7 @@ impl Config {
             chapters_dir: path("CHAPTERS_DIR", "chapters"),
             pdf_dir: path("PDF_DIR", "pdf"),
             mermaid_dir: path("MERMAID_DIR", "mermaid"),
+            cache_dir: path("CACHE_DIR", ".o2l-cache"),
             fonts_dir: path("FONTS_DIR", "fonts"),
             images_dir: path("IMAGES_DIR", "Images"),
             sources_dir: path("SOURCES_DIR", "sources"),

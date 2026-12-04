@@ -1,0 +1,52 @@
+%% ============================================================
+%%  Estensioni del porting Rust (non presenti in unina_doc_class.cls)
+%%
+%%  Caricato da `o2l build` con \AtBeginDocument{\input{o2l_layout.tex}},
+%%  quindi la classe resta identica a quella del progetto originale e si
+%%  puo' risincronizzare con una semplice copia.
+%%  Definisce: ubasidet ([!aside] solo testo), ubtwocol ([!2colum]) e \ubcolimg.
+%% ============================================================
+\makeatletter
+
+%% ------------------------------------------------------------
+%%  Riquadro di solo testo (callout Obsidian [!aside] senza "---")
+%%  \begin{ubasidet}{<larghezza>}  ...  \end{ubasidet}
+%%  Largo <larghezza> (default del filtro: 0.55\linewidth), centrato, con
+%%  filetto sottile: nessun riempimento, quindi va bene in tema chiaro e scuro.
+%% ------------------------------------------------------------
+\newtcolorbox{ubasidet}[1]{%
+  blanker, breakable, center, width=#1,
+  borderline={0.5pt}{0pt}{ub-quote-bar},
+  left=0.9em, right=0.9em, top=0.55em, bottom=0.55em,
+  before skip=0.8em, after skip=0.8em}
+
+%% ------------------------------------------------------------
+%%  Due colonne della stessa larghezza (callout Obsidian [!2colum])
+%%  Il filtro emette:
+%%    \begin{ubtwocol} sinistra \ubtwocolsplit destra \end{ubtwocol}
+%%  Le colonne sono due minipage allineate in alto: ciascuna deve stare in una
+%%  pagina. Le immagini usano \ubcolimg (la figure non e' ammessa in un minipage).
+%% ------------------------------------------------------------
+\newlength\ub@col@w
+\newcommand\ub@colbegin{%
+  \minipage[t]{0.485\linewidth}\vspace{0pt}%
+  \setlength\parskip{0.35em}\setlength\parindent{0pt}}
+\newenvironment{ubtwocol}{%
+  \par\Needspace{8\baselineskip}\vspace{0.4em}\noindent
+  \ub@colbegin
+}{%
+  \endminipage\par\vspace{0.8em}%
+}
+\newcommand\ubtwocolsplit{\endminipage\hfill\ub@colbegin}
+
+%% Immagine dentro una colonna o un riquadro: \ubcolimg[<larghezza>]{<file>}
+%% (centrata; mai piu' larga della riga ne' piu' alta di 0.45\textheight)
+\newcommand\ubcolimg[2][]{%
+  \par\begingroup\centering
+  \ifstrempty{#1}{\setlength\ub@col@w{\linewidth}}{%
+    \setlength\ub@col@w{#1}%
+    \ifdim\ub@col@w>\linewidth\setlength\ub@col@w{\linewidth}\fi}%
+  \includegraphics[width=\ub@col@w,height=0.45\textheight,keepaspectratio]{#2}%
+  \par\endgroup}
+
+\makeatother

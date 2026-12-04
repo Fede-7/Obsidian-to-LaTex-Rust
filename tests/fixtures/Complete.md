@@ -102,10 +102,6 @@ Testo con **grassetto**, *corsivo*, `inline_code`, un [link](https://example.com
 >   A --> B
 > ```
 
-> [!aside]
-> Aside senza linea orizzontale.
-> ![[orfana.png|50]]
-
 ## Immagini
 
 ![[img.webp|230]]
@@ -174,6 +170,28 @@ sequenceDiagram
 | Sinistra | Centro | Destra |
 |:---------|:------:|-------:|
 | a | b | c |
+
+## Upstream recenti
+
+```rust
+fn main() {
+    println!("Ciao, mondo");
+}
+```
+
+```rs
+let x: u32 = 1;
+```
+
+```python
+print("perché → è così")  # commento con accenti
+```
+
+Codice inline `ascii`, con accento `città` e freccia `a → b` nella stessa frase.
+
+Elenco subito dopo il testo:
+- uno
+- due
 
 ## LaTeX grezzo
 

@@ -5,10 +5,11 @@
 //! in questo ordine (ognuna visita l'albero dal basso verso l'alto):
 //!
 //! 1. metadati (`lstlanguages` per linguaggi personalizzati)
-//! 2. callout `[!aside]` (prima delle immagini, che le trasformerebbero in figure)
+//! 2. callout di layout `[!aside]` e `[!2colum]` (prima delle immagini, che le
+//!    trasformerebbero in `figure`, non ammessa dentro un `minipage`)
 //! 3. immagini -> `figure` LaTeX con larghezza
 //! 4. callout `[!tipo]` -> ambienti della classe
-//! 5. blocchi di codice -> `ubcode` / `mermaid`
+//! 5. codice: blocchi -> `ubcode` / `mermaid`, inline non ASCII -> `\JetBrains`
 
 pub mod langs;
 
@@ -16,6 +17,7 @@ use std::{collections::HashMap, sync::LazyLock};
 
 use regex::Regex;
 use serde_json::{json, Value};
+use tracing::warn;
 
 use crate::text::{escape_latex, node_type, stringify, stringify_all, strip_ws, trim_ws};
 
@@ -36,10 +38,10 @@ static SPACES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap()
 pub fn apply(doc: &mut Value) {
     let custom = custom_languages(doc);
 
-    walk_pass(doc, &mut aside);
+    walk_pass(doc, &mut |node| aside(node).or_else(|| two_columns(node)));
     walk_pass(doc, &mut image);
     walk_pass(doc, &mut callout);
-    walk_pass(doc, &mut |node| code_block(node, &custom));
+    walk_pass(doc, &mut |node| code(node, &custom));
 }
 
 // ============================================================
@@ -159,12 +161,17 @@ fn caption_text(caption: &[Value]) -> String {
     out
 }
 
-/// `Image` -> ambiente `figure` con `includegraphics`.
-///
+/// File e dimensioni (in px) di un'immagine Pandoc.
+struct ImageSpec {
+    src: String,
+    width: Option<String>,
+    height: Option<String>,
+}
+
 /// La larghezza arriva dal titolo (wikilink Obsidian `![[img|230]]`) oppure
 /// dal testo alternativo (Markdown `![230](img)`); titolo e didascalia vengono
 /// scartati perché Pandoc li trasformerebbe in `alt={...}` che manda in crash LaTeX.
-fn image(node: &Value) -> Option<Vec<Value>> {
+fn image_spec(node: &Value) -> Option<ImageSpec> {
     if node_type(node) != "Image" {
         return None;
     }
@@ -174,22 +181,55 @@ fn image(node: &Value) -> Option<Vec<Value>> {
     let src = webp_to_png(target.get(0).and_then(Value::as_str).unwrap_or(""));
     let title = target.get(1).and_then(Value::as_str).unwrap_or("");
 
-    let dims = parse_dimensions(title).or_else(|| parse_dimensions(&caption_text(caption)));
+    let (width, height) = match parse_dimensions(title)
+        .or_else(|| parse_dimensions(&caption_text(caption)))
+    {
+        Some((w, h)) => (Some(w), h),
+        None => (None, None),
+    };
+    Some(ImageSpec { src, width, height })
+}
+
+/// `Image` -> ambiente `figure` con `includegraphics`.
+fn image(node: &Value) -> Option<Vec<Value>> {
+    let spec = image_spec(node)?;
 
     let mut options = Vec::new();
-    if let Some((w, h)) = dims {
+    if let Some(w) = &spec.width {
         options.push(format!("width={w}px"));
-        if let Some(h) = h {
-            options.push(format!("height={h}px"));
-        }
+    }
+    if let Some(h) = &spec.height {
+        options.push(format!("height={h}px"));
     }
     options.push("keepaspectratio".to_string());
 
     Some(vec![raw_inline(format!(
         "\\begin{{figure}}[H]\n\\centering\n\\includegraphics[{}]{{{}}}\n\\end{{figure}}",
         options.join(", "),
-        src
+        spec.src
     ))])
+}
+
+/// `Image` dentro un contenitore (colonna, riquadro): niente `figure`, che LaTeX
+/// non ammette dentro un `minipage`/`tcolorbox` ("Not in outer par mode").
+/// Usa `\ubcolimg[<larghezza>]{<file>}` (o2l_layout.tex), che limita l'immagine alla riga.
+fn column_image(node: &Value) -> Option<Vec<Value>> {
+    let spec = image_spec(node)?;
+    let width = spec.width.map(|w| format!("[{w}px]")).unwrap_or_default();
+    Some(vec![raw_inline(format!(
+        "\\ubcolimg{width}{{{}}}",
+        spec.src
+    ))])
+}
+
+/// Sostituisce le immagini dei blocchi con la versione adatta ai contenitori.
+fn safe_images(blocks: Vec<Value>) -> Vec<Value> {
+    let mut root = Value::Array(blocks);
+    walk_pass(&mut root, &mut column_image);
+    match root {
+        Value::Array(blocks) => blocks,
+        _ => unreachable!("la radice è un array"),
+    }
 }
 
 // ============================================================
@@ -323,6 +363,20 @@ fn aside(node: &Value) -> Option<Vec<Value>> {
     // dimensione sul tag: "> [!aside] 250" / "40%" (vale per immagine e grafico)
     let tag_size = aside_size(&TAG_PREFIX_RE.replace(&title_text, ""));
 
+    // senza "---" non c'è né immagine né grafico da affiancare: riquadro di solo
+    // testo, largo `tag_size` (default 55% della riga) e centrato
+    if !seen_rule {
+        if text.is_empty() {
+            warn!("[aside] callout vuoto: lasciato com'è");
+            return None;
+        }
+        let width = tag_size.as_deref().unwrap_or("0.550\\linewidth");
+        let mut blocks = vec![raw_block(format!("\\begin{{ubasidet}}{{{width}}}"))];
+        blocks.extend(safe_images(text));
+        blocks.push(raw_block("\\end{ubasidet}"));
+        return Some(blocks);
+    }
+
     // grafico mermaid dopo il "---": al posto dell'immagine
     let mermaid_code = after
         .iter()
@@ -362,20 +416,71 @@ fn aside(node: &Value) -> Option<Vec<Value>> {
         }
     }
 
-    let src = match (seen_rule, src) {
-        (true, Some(src)) => webp_to_png(&src),
-        _ => {
-            eprintln!(
-                "[aside] manca '---' oppure l'immagine/il grafico mermaid dopo di esso: callout lasciato com'e'"
-            );
-            return None;
-        }
+    let Some(src) = src.map(|s| webp_to_png(&s)) else {
+        warn!("[aside] dopo '---' manca l'immagine o il grafico mermaid: callout lasciato com'è");
+        return None;
     };
 
     let width = size.or(tag_size).unwrap_or_else(|| "auto".to_string());
     let mut blocks = vec![raw_block(format!("\\begin{{ubaside}}{{{width}}}{{{src}}}"))];
     blocks.extend(text);
     blocks.push(raw_block("\\end{ubaside}"));
+    Some(blocks)
+}
+
+// ============================================================
+//  Callout [!2colum]: due colonne della stessa larghezza
+// ============================================================
+//
+// Sintassi Obsidian (qualsiasi blocco: testo, immagini, codice, callout,
+// elenchi, tabelle, grafici mermaid):
+//   > [!2colum]
+//   >
+//   > contenuto della colonna sinistra
+//   >
+//   > ---
+//   >
+//   > contenuto della colonna destra
+//
+// Il primo `---` separa le colonne; gli eventuali `---` successivi restano
+// nella colonna destra. Alias del tag: 2col, 2cols, 2column, 2columns, 2colonne.
+
+const TWOCOL_TAGS: [&str; 6] = ["2colum", "2col", "2cols", "2column", "2columns", "2colonne"];
+
+fn two_columns(node: &Value) -> Option<Vec<Value>> {
+    let (content, inlines) = quote_parts(node)?;
+
+    let (title_inlines, rest) = split_first_line(inlines);
+    let tag = TAG_RE.captures(&stringify_all(&title_inlines))?[1].to_lowercase();
+    if !TWOCOL_TAGS.contains(&trim_ws(&tag)) {
+        return None;
+    }
+
+    let mut left: Vec<Value> = Vec::new();
+    let mut right: Vec<Value> = Vec::new();
+    let mut seen_rule = false;
+    if !rest.is_empty() {
+        left.push(plain(rest));
+    }
+    for block in content.iter().skip(1) {
+        if node_type(block) == "HorizontalRule" && !seen_rule {
+            seen_rule = true;
+        } else if seen_rule {
+            right.push(block.clone());
+        } else {
+            left.push(block.clone());
+        }
+    }
+    if !seen_rule {
+        warn!("[2colum] manca il separatore '---' tra le due colonne: callout lasciato com'è");
+        return None;
+    }
+
+    let mut blocks = vec![raw_block("\\begin{ubtwocol}")];
+    blocks.extend(safe_images(left));
+    blocks.push(raw_block("\\ubtwocolsplit"));
+    blocks.extend(safe_images(right));
+    blocks.push(raw_block("\\end{ubtwocol}"));
     Some(blocks)
 }
 
@@ -407,6 +512,65 @@ fn custom_languages(doc: &Value) -> HashMap<String, String> {
         }
     }
     map
+}
+
+/// Escape per il codice inline composto con `\JetBrains` (testo, non verbatim).
+fn escape_inline_code(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\textbackslash{}"),
+            '~' => out.push_str("\\textasciitilde{}"),
+            '^' => out.push_str("\\textasciicircum{}"),
+            '"' => out.push_str("\\textquotedbl{}"),
+            '$' | '&' | '%' | '_' | '#' | '{' | '}' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Avvolge ogni sequenza di caratteri non ASCII in `(*@ ... @*)`, l'escape di
+/// `listings` (`escapeinside` nella classe): senza, LuaLaTeX va in errore.
+fn wrap_nonascii(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut in_run = false;
+    for ch in s.chars() {
+        let non_ascii = !ch.is_ascii();
+        if non_ascii && !in_run {
+            out.push_str("(*@");
+        } else if !non_ascii && in_run {
+            out.push_str("@*)");
+        }
+        in_run = non_ascii;
+        out.push(ch);
+    }
+    if in_run {
+        out.push_str("@*)");
+    }
+    out
+}
+
+/// Codice: i blocchi e, solo se contengono caratteri non ASCII, il codice inline
+/// (Pandoc userebbe `\lstinline`, che con LuaLaTeX fallisce su quei caratteri).
+fn code(node: &Value, custom: &HashMap<String, String>) -> Option<Vec<Value>> {
+    match node_type(node) {
+        "Code" => {
+            let text = node.pointer("/c/1").and_then(Value::as_str)?;
+            if text.is_ascii() {
+                return None;
+            }
+            Some(vec![json!({
+                "t": "RawInline",
+                "c": ["latex", format!("{{\\JetBrains {}}}", escape_inline_code(text))]
+            })])
+        }
+        "CodeBlock" => code_block(node, custom),
+        _ => None,
+    }
 }
 
 /// Ogni blocco di codice diventa
@@ -446,6 +610,7 @@ fn code_block(node: &Value, custom: &HashMap<String, String>) -> Option<Vec<Valu
     if text.is_empty() {
         return None;
     }
+    let text = wrap_nonascii(text);
 
     Some(vec![raw_block(format!(
         "\\begin{{ubcode}}{{{lang}}}{{{label}}}\n{text}\n\\end{{ubcode}}"

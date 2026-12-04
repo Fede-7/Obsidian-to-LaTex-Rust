@@ -38,3 +38,6 @@ mermaid/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Cache della build incrementale
+.o2l-cache/

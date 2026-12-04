@@ -26,6 +26,7 @@ pub fn listings_language(key: &str) -> Option<&'static str> {
         "perl" | "pl" => "Perl",
         "r" => "R",
         "scala" => "Scala",
+        "rust" | "rs" => "Rust",
 
         // Dati / configurazione
         "json" | "jsonc" => "JSON",

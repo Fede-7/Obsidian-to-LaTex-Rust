@@ -7,25 +7,37 @@
 //! 3. filtro in-process ([`crate::filter::apply`])
 //! 4. `pandoc` AST JSON -> LaTeX con il template dei frammenti
 //! 5. post-processing ([`postprocess`]) al posto dei vecchi `sed`/`perl`
+//!
+//! [`Converter::convert_dir`] aggiunge la parte incrementale: le note vengono
+//! convertite in parallelo e SOLO se cambiate (impronta SHA-256 nel manifest);
+//! i capitoli delle note eliminate vengono rimossi.
 
 use std::{
-    fs,
-    io::Write,
+    collections::BTreeSet,
+    fmt, fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::LazyLock,
+    time::Duration,
 };
 
 use anyhow::{anyhow, bail, Context, Result};
+use rayon::prelude::*;
 use regex::Regex;
 use serde_json::Value;
+use tracing::{debug, info, warn};
 
-use crate::filter;
+use crate::{
+    cache::{sha256_hex, ChapterEntry, Manifest, CONVERSION_REVISION},
+    filter, proc,
+    text::escape_latex,
+};
 
 /// Template dei frammenti: usato solo se `build/md-to-tex.template` non esiste.
 const EMBEDDED_TEMPLATE: &str = include_str!("../build/md-to-tex.template");
 
-const MARKDOWN_FORMAT: &str = "markdown+wikilinks_title_after_pipe-implicit_figures";
+const MARKDOWN_FORMAT: &str =
+    "markdown+wikilinks_title_after_pipe-implicit_figures+lists_without_preceding_blankline";
 
 // ============================================================
 //  Pre-elaborazione
@@ -80,6 +92,10 @@ static BOUNDED_ANY: LazyLock<Regex> =
 static USEPACKAGE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\usepackage[ \t]*(?:\[[^\]\n]*\])?[ \t]*\{[^}\n]*\}").unwrap());
 static L_RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"l+").unwrap());
+static LSTINLINE_BANG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\passthrough\{\\lstinline!(.*?)!\}").unwrap());
+static LSTINLINE_QUOTE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\\passthrough\{\\lstinline"(.*?)"\}"#).unwrap());
 
 /// Pulizia del `.tex` generato da Pandoc.
 pub fn postprocess(tex: &str) -> String {
@@ -99,7 +115,23 @@ pub fn postprocess(tex: &str) -> String {
     // Rimuovi \usepackage dal corpo
     let s = USEPACKAGE.replace_all(&s, "");
 
-    squeeze_blank_lines(&s)
+    let s = squeeze_blank_lines(&s);
+
+    // \lstinline con caratteri non ASCII manda in errore listings (LuaLaTeX):
+    // in quei soli casi si usa \texttt (JetBrains), il resto resta com'è.
+    lstinline_ascii_only(&s)
+}
+
+fn lstinline_ascii_only(s: &str) -> String {
+    let fix = |caps: &regex::Captures| -> String {
+        if caps[1].is_ascii() {
+            caps[0].to_string()
+        } else {
+            format!("\\texttt{{{}}}", &caps[1])
+        }
+    };
+    let s = LSTINLINE_BANG.replace_all(s, fix);
+    LSTINLINE_QUOTE.replace_all(&s, fix).into_owned()
 }
 
 fn widen_columns(s: &str) -> String {
@@ -131,32 +163,66 @@ fn squeeze_blank_lines(s: &str) -> String {
     out
 }
 
-// ============================================================
-//  Pandoc
-// ============================================================
-
-fn run_pandoc(args: &[String], input: Vec<u8>) -> Result<Vec<u8>> {
-    let mut child = Command::new("pandoc")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .context("impossibile avviare pandoc (è nel PATH?)")?;
-
-    let mut stdin = child.stdin.take().expect("stdin è piped");
-    // scrittura in un thread: evita lo stallo se pandoc riempie stdout prima di aver letto tutto
-    let writer = std::thread::spawn(move || {
-        let _ = stdin.write_all(&input);
-    });
-    let output = child.wait_with_output().context("pandoc non risponde")?;
-    let _ = writer.join();
-
-    if !output.status.success() {
-        bail!("pandoc è terminato con {}", output.status);
-    }
-    Ok(output.stdout)
+/// Capitolo segnaposto per una nota che non si è riusciti a convertire
+/// (solo con `--keep-going`): il documento si compila e l'errore è ben visibile.
+pub fn failure_placeholder(stem: &str, error: &str) -> String {
+    let first_line = error.lines().next().unwrap_or("errore sconosciuto");
+    format!(
+        "\\chapter{{{}}}\n\\begin{{errorbox}}{{Conversione fallita}}\nLa nota non è stata convertita: {}\n\\end{{errorbox}}\n",
+        escape_latex(stem),
+        escape_latex(first_line),
+    )
 }
+
+// ============================================================
+//  Errori e risultati
+// ============================================================
+
+/// Una o più note non sono state convertite.
+#[derive(Debug)]
+pub struct NotesFailed(pub Vec<(String, String)>);
+
+impl fmt::Display for NotesFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} note non convertite:", self.0.len())?;
+        for (note, error) in &self.0 {
+            write!(f, "\n  - {note}: {}", error.lines().next().unwrap_or(""))?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for NotesFailed {}
+
+#[derive(Debug, Clone, Default)]
+pub struct ConvertOptions {
+    /// Riconverte anche le note invariate.
+    pub force: bool,
+    /// Solo queste note (nome senza `.md`); vuoto = tutte.
+    pub only: Vec<String>,
+    /// Non fermarsi alla prima nota fallita: scrive un capitolo segnaposto.
+    pub keep_going: bool,
+    /// Processi Pandoc in parallelo (0 = automatico).
+    pub jobs: usize,
+}
+
+#[derive(Debug, Default)]
+pub struct Report {
+    pub converted: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub removed: Vec<String>,
+    pub failed: Vec<(String, String)>,
+}
+
+enum Outcome {
+    Converted(String),
+    Unchanged,
+    Failed(String),
+}
+
+// ============================================================
+//  Conversione
+// ============================================================
 
 /// Cartella temporanea rimossa alla chiusura (per il template incorporato).
 struct TempDir(PathBuf);
@@ -167,37 +233,162 @@ impl Drop for TempDir {
     }
 }
 
-// ============================================================
-//  Conversione
-// ============================================================
-
 pub struct Converter {
     template: PathBuf,
     _tmp: Option<TempDir>,
+    /// Impronta di tutto ciò che, oltre alla nota, influenza l'output.
+    config_hash: String,
+    timeout: Duration,
+}
+
+/// Una nota `.md` esistente.
+#[derive(Debug)]
+pub struct NoteFile {
+    pub stem: String,
+    pub path: PathBuf,
+}
+
+/// Note `.md` di una cartella (anche collegamenti simbolici) in ordine alfabetico,
+/// più i nomi dei collegamenti rotti (nota eliminata dal vault).
+pub fn list_notes(dir: &Path) -> Result<(Vec<NoteFile>, Vec<String>)> {
+    let mut notes = Vec::new();
+    let mut broken = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("impossibile leggere {}", dir.display()))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".md")) else {
+            continue;
+        };
+        let path = entry.path();
+        match path.metadata() {
+            Ok(m) if m.is_file() => notes.push(NoteFile { stem: stem.to_string(), path }),
+            Ok(_) => {}
+            Err(_) if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) => {
+                broken.push(stem.to_string())
+            }
+            Err(_) => {}
+        }
+    }
+    notes.sort_by(|a, b| a.stem.cmp(&b.stem));
+    broken.sort();
+    Ok((notes, broken))
+}
+
+/// `Nota` o `Nota.md` -> `Nota`.
+fn normalize_note_name(name: &str) -> &str {
+    name.trim().strip_suffix(".md").unwrap_or_else(|| name.trim())
+}
+
+/// Scrive `content` solo se diverso da quello presente (la data di modifica
+/// resta invariata, quindi l'impronta LaTeX non cambia). `true` se ha scritto.
+pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
+    if fs::read_to_string(path).is_ok_and(|old| old == content) {
+        return Ok(false);
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, content).with_context(|| format!("impossibile scrivere {}", path.display()))?;
+    Ok(true)
 }
 
 impl Converter {
     /// Usa `<build_dir>/md-to-tex.template` se esiste, altrimenti il template incorporato.
-    pub fn new(build_dir: &Path) -> Result<Self> {
+    pub fn new(build_dir: &Path, timeout: Duration) -> Result<Self> {
         let file = build_dir.join("md-to-tex.template");
-        if file.is_file() {
-            return Ok(Converter {
-                template: file,
-                _tmp: None,
-            });
-        }
-        let dir = std::env::temp_dir().join(format!("o2l-{}", std::process::id()));
-        fs::create_dir_all(&dir).context("impossibile creare la cartella temporanea")?;
-        let tmp = TempDir(dir.clone());
-        let template = dir.join("md-to-tex.template");
-        fs::write(&template, EMBEDDED_TEMPLATE)?;
-        Ok(Converter {
-            template,
-            _tmp: Some(tmp),
-        })
+        let (template, tmp) = if file.is_file() {
+            (file, None)
+        } else {
+            let dir = std::env::temp_dir().join(format!("o2l-{}", std::process::id()));
+            fs::create_dir_all(&dir).context("impossibile creare la cartella temporanea")?;
+            let tmp = TempDir(dir.clone());
+            let template = dir.join("md-to-tex.template");
+            fs::write(&template, EMBEDDED_TEMPLATE)?;
+            (template, Some(tmp))
+        };
+
+        let version = {
+            let mut cmd = Command::new("pandoc");
+            cmd.arg("--version");
+            let out = proc::run(cmd, None, Some(timeout))?;
+            if !out.status.success() {
+                bail!("`pandoc --version` non riuscito: {}", out.stderr_text());
+            }
+            String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").to_string()
+        };
+        let template_bytes = fs::read(&template)?;
+        let config_hash = sha256_hex(&[
+            env!("CARGO_PKG_VERSION").as_bytes(),
+            &CONVERSION_REVISION.to_le_bytes(),
+            version.as_bytes(),
+            MARKDOWN_FORMAT.as_bytes(),
+            &template_bytes,
+        ]);
+        debug!("{version}; impronta configurazione {}", &config_hash[..12]);
+
+        Ok(Converter { template, _tmp: tmp, config_hash, timeout })
     }
 
-    /// Converte una nota Markdown in un frammento `.tex`.
+    /// Esegue pandoc; in caso di errore include nel messaggio lo stderr, in caso
+    /// di successo riporta gli avvisi come tali.
+    fn pandoc(&self, args: Vec<String>, input: Vec<u8>, label: &str) -> Result<Vec<u8>> {
+        let mut cmd = Command::new("pandoc");
+        cmd.args(&args);
+        let out = proc::run(cmd, Some(input), Some(self.timeout))?;
+        let stderr = out.stderr_text();
+        if !out.status.success() {
+            let detail = proc::tail_lines(&stderr, 15);
+            return Err(anyhow!(
+                "pandoc è terminato con {}{}",
+                out.status,
+                if detail.is_empty() { String::new() } else { format!(":\n{detail}") }
+            ));
+        }
+        for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
+            warn!("{label}: pandoc: {line}");
+        }
+        Ok(out.stdout)
+    }
+
+    /// Impronta di una nota (già pre-elaborata) più la configurazione di conversione.
+    pub fn note_hash(&self, preprocessed: &str) -> String {
+        sha256_hex(&[self.config_hash.as_bytes(), preprocessed.as_bytes()])
+    }
+
+    /// Markdown pre-elaborato -> LaTeX post-elaborato.
+    pub fn convert_markdown(&self, preprocessed: &str, label: &str) -> Result<String> {
+        // Markdown -> AST JSON
+        let json = self.pandoc(
+            vec![format!("--from={MARKDOWN_FORMAT}"), "--to=json".to_string()],
+            preprocessed.as_bytes().to_vec(),
+            label,
+        )?;
+        let mut doc: Value = serde_json::from_slice(&json).context("JSON di pandoc non valido")?;
+
+        // filtro: callout, aside, 2colum, immagini, codice
+        filter::apply(&mut doc);
+
+        // AST JSON -> LaTeX (su stdout: la scrittura su file la decidiamo noi)
+        let tex = self
+            .pandoc(
+                vec![
+                    "--from=json".to_string(),
+                    "--to=latex".to_string(),
+                    format!("--template={}", self.template.display()),
+                    "--top-level-division=chapter".to_string(),
+                    "--syntax-highlighting=idiomatic".to_string(),
+                    "--table-of-contents".to_string(),
+                    "--toc-depth=2".to_string(),
+                ],
+                serde_json::to_vec(&doc)?,
+                label,
+            )
+            .context("conversione AST -> LaTeX fallita (serve un pandoc recente: opzione --syntax-highlighting)")?;
+        let tex = String::from_utf8(tex).context("pandoc ha prodotto un output non UTF-8")?;
+        Ok(postprocess(&tex))
+    }
+
+    /// Converte una nota Markdown in un frammento `.tex` (sempre, senza cache).
     pub fn convert_file(&self, input: &Path, output: &Path) -> Result<()> {
         // Risolvi il symlink per ottenere il percorso reale del file in Obsidian
         let real_input = input
@@ -205,78 +396,153 @@ impl Converter {
             .with_context(|| format!("file non trovato: {}", input.display()))?;
         let markdown = fs::read_to_string(&real_input)
             .with_context(|| format!("impossibile leggere {} (UTF-8?)", real_input.display()))?;
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent)?;
-        }
 
-        // Markdown -> AST JSON
-        let json = run_pandoc(
-            &[format!("--from={MARKDOWN_FORMAT}"), "--to=json".to_string()],
-            fix_callout_tables(&markdown).into_bytes(),
-        )?;
-        let mut doc: Value = serde_json::from_slice(&json).context("JSON di pandoc non valido")?;
-
-        // filtro: callout, aside, immagini, codice
-        filter::apply(&mut doc);
-
-        // AST JSON -> LaTeX
-        run_pandoc(
-            &[
-                "--from=json".to_string(),
-                "--to=latex".to_string(),
-                format!("--template={}", self.template.display()),
-                "--top-level-division=chapter".to_string(),
-                "--syntax-highlighting=idiomatic".to_string(),
-                "--table-of-contents".to_string(),
-                "--toc-depth=2".to_string(),
-                format!("--output={}", output.display()),
-            ],
-            serde_json::to_vec(&doc)?,
-        )
-        .context("conversione AST -> LaTeX fallita (serve un pandoc recente: opzione --syntax-highlighting)")?;
-
-        let tex = fs::read_to_string(output)
-            .with_context(|| format!("pandoc non ha prodotto {}", output.display()))?;
-        fs::write(output, postprocess(&tex))?;
-
-        println!("Convertito: {} -> {}", input.display(), output.display());
+        let tex = self.convert_markdown(&fix_callout_tables(&markdown), &input.display().to_string())?;
+        write_if_changed(output, &tex)?;
+        info!("Convertito: {} -> {}", input.display(), output.display());
         Ok(())
     }
 
-    /// Converte tutte le note `*.md` di una cartella (anche collegamenti
-    /// simbolici) in `<output_dir>/<nome>.tex`, in ordine alfabetico.
-    pub fn convert_dir(&self, input_dir: &Path, output_dir: &Path) -> Result<()> {
+    fn process(&self, note: &NoteFile, out: &Path, known: &Manifest, force: bool) -> Outcome {
+        let markdown = match fs::read_to_string(&note.path) {
+            Ok(m) => m,
+            Err(e) => return Outcome::Failed(format!("impossibile leggere la nota (UTF-8?): {e}")),
+        };
+        let preprocessed = fix_callout_tables(&markdown);
+        let hash = self.note_hash(&preprocessed);
+
+        let key = out.to_string_lossy();
+        if !force && out.is_file() && known.chapters.get(key.as_ref()).is_some_and(|e| e.hash == hash) {
+            return Outcome::Unchanged;
+        }
+        match self
+            .convert_markdown(&preprocessed, &note.stem)
+            .and_then(|tex| write_if_changed(out, &tex))
+        {
+            Ok(_) => Outcome::Converted(hash),
+            Err(e) => Outcome::Failed(format!("{e:#}")),
+        }
+    }
+
+    /// Converte le note `*.md` di `input_dir` in `<output_dir>/<nome>.tex`,
+    /// in parallelo e solo quelle cambiate; rimuove i capitoli delle note sparite.
+    ///
+    /// Le note fallite sono nel [`Report`]: decide il chiamante se è un errore.
+    /// Con `keep_going` al loro posto viene scritto un capitolo segnaposto.
+    pub fn convert_dir(
+        &self,
+        input_dir: &Path,
+        output_dir: &Path,
+        manifest: &mut Manifest,
+        opts: &ConvertOptions,
+    ) -> Result<Report> {
         fs::create_dir_all(output_dir)?;
 
-        let mut notes = Vec::new();
-        for entry in fs::read_dir(input_dir)
-            .with_context(|| format!("impossibile leggere {}", input_dir.display()))?
-        {
-            let entry = entry?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if !name.ends_with(".md") {
-                continue;
-            }
-            let path = entry.path();
-            // file normali, oppure collegamenti (anche rotti: l'errore esce in conversione)
-            let is_file = path.metadata().map(|m| m.is_file()).unwrap_or(false);
-            let is_link = entry.file_type().map(|t| t.is_symlink()).unwrap_or(false);
-            if is_file || is_link {
-                notes.push(path);
-            }
+        let (notes, broken) = list_notes(input_dir)?;
+        if notes.is_empty() {
+            bail!("nessuna nota .md trovata in {}", input_dir.display());
         }
-        notes.sort();
+        for stem in &broken {
+            warn!("collegamento rotto (nota eliminata?): {stem}.md");
+        }
 
-        for note in notes {
-            let stem = note
-                .file_stem()
-                .ok_or_else(|| anyhow!("nome file non valido: {}", note.display()))?;
-            let mut out = output_dir.join(stem);
-            out.set_extension("tex");
-            self.convert_file(&note, &out)?;
+        let wanted: BTreeSet<&str> = opts.only.iter().map(|n| normalize_note_name(n)).collect();
+        if let Some(missing) = wanted.iter().find(|w| !notes.iter().any(|n| n.stem == **w)) {
+            let available: Vec<&str> = notes.iter().map(|n| n.stem.as_str()).collect();
+            bail!(
+                "nota \"{missing}\" non trovata in {} (disponibili: {})",
+                input_dir.display(),
+                available.join(", ")
+            );
         }
-        Ok(())
+        let selected: Vec<&NoteFile> = notes
+            .iter()
+            .filter(|n| wanted.is_empty() || wanted.contains(n.stem.as_str()))
+            .collect();
+
+        let jobs = if opts.jobs == 0 {
+            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+        } else {
+            opts.jobs
+        };
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(jobs)
+            .build()
+            .context("impossibile creare il pool di thread")?;
+        let known: &Manifest = manifest;
+        let results: Vec<(String, PathBuf, Outcome)> = pool.install(|| {
+            selected
+                .par_iter()
+                .map(|note| {
+                    let out = output_dir.join(format!("{}.tex", note.stem));
+                    let outcome = self.process(note, &out, known, opts.force);
+                    (note.stem.clone(), out, outcome)
+                })
+                .collect()
+        });
+
+        let mut report = Report::default();
+        for (stem, out, outcome) in results {
+            let key = out.to_string_lossy().into_owned();
+            match outcome {
+                Outcome::Converted(hash) => {
+                    info!("Convertito: {stem}");
+                    manifest.chapters.insert(key, ChapterEntry { hash });
+                    report.converted.push(stem);
+                }
+                Outcome::Unchanged => {
+                    debug!("Invariata: {stem}");
+                    report.unchanged.push(stem);
+                }
+                Outcome::Failed(error) => {
+                    warn!("Nota \"{stem}\" non convertita: {error}");
+                    manifest.chapters.remove(&key);
+                    if opts.keep_going {
+                        write_if_changed(&out, &failure_placeholder(&stem, &error))?;
+                    }
+                    report.failed.push((stem, error));
+                }
+            }
+        }
+
+        // note eliminate dal vault: via anche il loro capitolo
+        if wanted.is_empty() {
+            let present: BTreeSet<&str> = notes.iter().map(|n| n.stem.as_str()).collect();
+            let orphans: Vec<(String, String)> = manifest
+                .chapters
+                .keys()
+                .filter_map(|key| {
+                    let path = Path::new(key);
+                    if path.parent() != Some(output_dir) {
+                        return None;
+                    }
+                    let stem = path.file_name()?.to_str()?.strip_suffix(".tex")?;
+                    (!present.contains(stem)).then(|| (key.clone(), stem.to_string()))
+                })
+                .collect();
+            for (key, stem) in orphans {
+                match fs::remove_file(&key) {
+                    Ok(()) => info!("Rimosso capitolo orfano: {stem}.tex"),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => warn!("impossibile rimuovere {key}: {e}"),
+                }
+                manifest.chapters.remove(&key);
+                report.removed.push(stem);
+            }
+        }
+
+        info!(
+            "Note: {} convertite, {} invariate, {} rimosse{}",
+            report.converted.len(),
+            report.unchanged.len(),
+            report.removed.len(),
+            if report.failed.is_empty() {
+                String::new()
+            } else {
+                format!(", {} FALLITE", report.failed.len())
+            },
+        );
+        Ok(report)
     }
 }
 
@@ -309,20 +575,14 @@ mod tests {
     fn longtable_becomes_xltabular_with_y_columns() {
         let tex = "\\begin{longtable}[]{@{}lll@{}}\n\\toprule\n\\end{longtable}\n";
         let out = postprocess(tex);
-        assert!(
-            out.contains("\\begin{xltabular}{\\linewidth}[]{@{}YYY@{}}"),
-            "{out}"
-        );
+        assert!(out.contains("\\begin{xltabular}{\\linewidth}[]{@{}YYY@{}}"), "{out}");
         assert!(out.contains("\\end{xltabular}"));
     }
 
     #[test]
     fn only_column_spec_letters_are_replaced() {
         let tex = "@{}ll@{} e ancora la lettera l in @{}lcr@{}";
-        assert_eq!(
-            widen_columns(tex),
-            "@{}YY@{} e ancora la lettera l in @{}lcr@{}"
-        );
+        assert_eq!(widen_columns(tex), "@{}YY@{} e ancora la lettera l in @{}lcr@{}");
     }
 
     #[test]
@@ -344,5 +604,70 @@ mod tests {
         assert_eq!(squeeze_blank_lines("a\n  \n\nb\n"), "a\n  \n\nb\n");
         assert_eq!(squeeze_blank_lines("a\n\n\n"), "a\n\n");
         assert_eq!(squeeze_blank_lines("a\nb"), "a\nb");
+    }
+
+    #[test]
+    fn lstinline_with_non_ascii_becomes_texttt() {
+        let tex = "a \\passthrough{\\lstinline!x = é!} b \\passthrough{\\lstinline!ok!} \\passthrough{\\lstinline\"→\"}\n";
+        assert_eq!(
+            postprocess(tex),
+            "a \\texttt{x = é} b \\passthrough{\\lstinline!ok!} \\texttt{→}\n"
+        );
+    }
+
+    #[test]
+    fn placeholder_is_valid_and_escaped() {
+        let p = failure_placeholder("Nota_1", "pandoc è terminato con 64\nseconda riga");
+        assert!(p.starts_with("\\chapter{Nota\\_1}\n\\begin{errorbox}{Conversione fallita}"), "{p}");
+        assert!(p.contains("pandoc è terminato con 64\n"));
+        assert!(!p.contains("seconda riga"));
+        assert!(p.trim_end().ends_with("\\end{errorbox}"));
+    }
+
+    #[test]
+    fn note_names_are_normalized() {
+        assert_eq!(normalize_note_name("Nota.md"), "Nota");
+        assert_eq!(normalize_note_name(" Nota "), "Nota");
+        assert_eq!(normalize_note_name("Nota.v2"), "Nota.v2");
+    }
+
+    #[test]
+    fn notes_failed_message_lists_each_note() {
+        let e = NotesFailed(vec![("A".into(), "x\ny".into()), ("B".into(), "z".into())]);
+        assert_eq!(e.to_string(), "2 note non convertite:\n  - A: x\n  - B: z");
+    }
+
+    #[test]
+    fn write_if_changed_keeps_the_file_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("sub/a.tex");
+        assert!(write_if_changed(&p, "uno").unwrap());
+        let m1 = fs::metadata(&p).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(!write_if_changed(&p, "uno").unwrap());
+        assert_eq!(m1, fs::metadata(&p).unwrap().modified().unwrap());
+        assert!(write_if_changed(&p, "due").unwrap());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "due");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_notes_reports_broken_links_and_sorts() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("vault");
+        let links = dir.path().join("links");
+        fs::create_dir_all(&real).unwrap();
+        fs::create_dir_all(&links).unwrap();
+        fs::write(real.join("B.md"), "b").unwrap();
+        fs::write(real.join("A.v2.md"), "a").unwrap();
+        std::os::unix::fs::symlink(real.join("B.md"), links.join("B.md")).unwrap();
+        std::os::unix::fs::symlink(real.join("A.v2.md"), links.join("A.v2.md")).unwrap();
+        std::os::unix::fs::symlink(real.join("sparita.md"), links.join("sparita.md")).unwrap();
+        fs::write(links.join("note.txt"), "x").unwrap();
+
+        let (notes, broken) = list_notes(&links).unwrap();
+        let stems: Vec<&str> = notes.iter().map(|n| n.stem.as_str()).collect();
+        assert_eq!(stems, ["A.v2", "B"], "il punto nel nome non va perso");
+        assert_eq!(broken, ["sparita"]);
     }
 }

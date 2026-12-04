@@ -1,24 +1,31 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{mermaid}[2026/10/05 Mermaid diagrams via mmdc]
+\ProvidesPackage{mermaid}[2026/11/30 Mermaid diagrams via mmdc, cache per contenuto]
 
+% Versione del porting Rust: il PDF di ogni diagramma e' nominato con l'MD5 del
+% sorgente (mermaid-<md5>.pdf) invece che con un contatore, cosi' una build
+% successiva rigenera SOLO i diagrammi modificati e non c'e' rischio di PDF
+% vecchi. Il sorgente temporaneo resta mermaid-<contatore>.mmd.
 \RequirePackage{graphicx}
 \RequirePackage{shellesc}
 \RequirePackage{fancyvrb}
+\RequirePackage{pdftexcmds}
 
 \newcounter{mermaid}
 \newcommand{\mermaid@input}{}
 \newcommand{\mermaid@output}{}
+\newcommand{\mermaid@hash}{}
 \newcommand{\mermaid@directory}{mermaid}
 
 \newenvironment{mermaid}{%
   \ShellEscape{mkdir -p "\mermaid@directory"}%
   \edef\mermaid@input{\mermaid@directory/mermaid-\themermaid.mmd}%
-  \edef\mermaid@output{\mermaid@directory/mermaid-\themermaid.pdf}%
   \VerbatimEnvironment
   \expandafter\VerbatimOut\expandafter{\mermaid@input}%
 }{%
   \endVerbatimOut
   \ifnum\ShellEscapeStatus=1\relax
+    \edef\mermaid@hash{\pdf@filemdfivesum{\mermaid@input}}%
+    \edef\mermaid@output{\mermaid@directory/mermaid-\mermaid@hash.pdf}%
     \IfFileExists{\mermaid@output}{}{%
       \ShellEscape{build/node_modules/.bin/mmdc -i "\mermaid@input" -o "\mermaid@output" --quiet}%
     }%
