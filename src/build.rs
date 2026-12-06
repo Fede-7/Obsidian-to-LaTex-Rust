@@ -369,6 +369,38 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path) -> String {
     )
 }
 
+/// Ultimo file aperto e non ancora chiuso nel log di TeX fino al punto dell'errore.
+///
+/// TeX scrive `(percorso/file.tex` all'apertura e `)` alla chiusura; ogni
+/// parentesi aperta, anche nel testo dei messaggi, entra nello stack così
+/// quelle chiuse restano in pari. Euristica: i nomi spezzati a fine riga
+/// (79 colonne) possono sfuggire.
+fn error_source(log_before_error: &str) -> Option<String> {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(([^\s()]*)|\)").unwrap());
+    const EXTENSIONS: [&str; 6] = [".tex", ".sty", ".cls", ".def", ".cfg", ".fd"];
+
+    let mut stack: Vec<Option<&str>> = Vec::new();
+    for cap in TOKEN.captures_iter(log_before_error) {
+        match cap.get(1) {
+            Some(name) => {
+                let name = name.as_str();
+                stack.push(EXTENSIONS.iter().any(|e| name.ends_with(e)).then_some(name));
+            }
+            None => {
+                stack.pop();
+            }
+        }
+    }
+    stack
+        .iter()
+        .rev()
+        .flatten()
+        .next()
+        .map(|f| f.trim_start_matches("./").to_string())
+}
+
 /// Impronta dei file ausiliari: quando non cambia più, i riferimenti sono stabili.
 fn aux_digest(workdir: &Path) -> String {
     let mut parts: Vec<Vec<u8>> = Vec::new();
@@ -408,7 +440,16 @@ fn lualatex(
         let mut detail = String::new();
         let lines: Vec<&str> = log.lines().collect();
         if let Some(i) = lines.iter().position(|l| l.starts_with('!')) {
-            detail = lines[i..lines.len().min(i + 8)].join("\n");
+            let end = lines[i..]
+                .iter()
+                .position(|l| l.starts_with("Here is how much"))
+                .map_or(lines.len().min(i + 8), |n| i + n);
+            detail = lines[i..end.min(i + 8)].join("\n").trim_end().to_string();
+            // il log non dice in quale file è l'errore: lo si ricava dalle parentesi dei file aperti
+            let before: usize = lines[..i].iter().map(|l| l.len() + 1).sum();
+            if let Some(file) = error_source(&log[..before.min(log.len())]) {
+                detail = format!("(file: {file})\n{detail}");
+            }
         }
         if detail.is_empty() {
             detail = proc::tail_lines(&String::from_utf8_lossy(&out.stdout), 12);
@@ -550,6 +591,25 @@ mod tests {
         prune_mermaid(d);
         assert!(d.join(&upper).exists(), "il PDF in uso va conservato");
         assert!(!d.join("mermaid-DEADBEEF.pdf").exists());
+    }
+
+    #[test]
+    fn error_source_finds_the_open_chapter() {
+        let log = "(./main.tex\nLaTeX Font Info: ok (x)\n(./chapters/Rotta.tex\n";
+        assert_eq!(error_source(log).as_deref(), Some("chapters/Rotta.tex"));
+
+        // file già chiuso: l'errore è nel file che lo contiene
+        let closed = "(./main.tex (./chapters/Alfa.tex) Overfull \\hbox (3pt too wide)\n";
+        assert_eq!(error_source(closed).as_deref(), Some("main.tex"));
+
+        // pacchetti annidati
+        let nested = "(./main.tex (/usr/share/x/pkg.sty (/usr/share/x/inner.def\n";
+        assert_eq!(
+            error_source(nested).as_deref(),
+            Some("/usr/share/x/inner.def")
+        );
+
+        assert_eq!(error_source("niente file"), None);
     }
 
     #[test]
