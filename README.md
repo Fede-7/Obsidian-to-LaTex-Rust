@@ -65,7 +65,7 @@ Codici di uscita: `0` ok, `1` errore, `2` uso errato, `3` una o più note non co
 `o2l build` ricorda in `.o2l-cache/manifest.json` cosa ha già fatto:
 
 - **Note**: ogni capitolo `.tex` è rigenerato solo se cambia l'impronta SHA-256 della nota (insieme a versione di `o2l`, Pandoc e template). Le note eliminate dal vault perdono anche il loro capitolo e il collegamento.
-- **Formati**: un PDF è ricompilato solo se è cambiato qualcosa che lo riguarda (capitoli, immagini, font, copertina, `main.tex`, classe, opzioni). I formati sono compilati in cartelle di lavoro separate (`.o2l-cache/build/<formato>`).
+- **Formati**: un PDF è ricompilato solo se è cambiato qualcosa che lo riguarda (capitoli, immagini, font, copertina, `main.tex`, classe, opzioni), valutato sul **contenuto** dei file: un `touch`, una copia o un `git checkout` che non cambiano i byte non causano ricompilazioni. Gli hash sono memorizzati nel manifest e ricalcolati solo se cambiano dimensione o data. I formati sono compilati in cartelle di lavoro separate (`.o2l-cache/build/<formato>`).
 - **LuaLaTeX**: le passate si ripetono finché indice e riferimenti non cambiano più (massimo 4), non sempre due.
 - **Mermaid**: il PDF di un diagramma è nominato con l'MD5 del sorgente; si rigenerano solo i diagrammi modificati e quelli non più usati vengono eliminati.
 

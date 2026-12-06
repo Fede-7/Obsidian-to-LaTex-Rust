@@ -67,6 +67,15 @@ touch "$W/vault/Example.md"
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i2.log" 2>&1)
 grep -q "invariato" "$W/B-i2.log" && ok "nessuna modifica: PDF non ricompilato" || bad "ricompilato senza modifiche"
 
+touch "$W/B/Images/aside.png" "$W/B/main.tex"
+(cd "$W/B" && "$O2L" build "$F" >"$W/B-i2b.log" 2>&1)
+grep -q "invariato" "$W/B-i2b.log" && ok "touch di immagine e main.tex (stesso contenuto): PDF non ricompilato" || bad "ricompilato per un semplice touch"
+
+echo "x" >> "$W/B/Images/aside.png"   # un byte in più: l'immagine è cambiata davvero
+(cd "$W/B" && "$O2L" build "$F" >"$W/B-i2c.log" 2>&1)
+grep -q "invariato" "$W/B-i2c.log" && bad "immagine modificata ma PDF non ricompilato" || ok "immagine modificata: PDF ricompilato"
+python3 "$REPO/scripts/mkpng.py" "$W/B/Images/aside.png"
+
 # una nota nuova non cambia i diagrammi esistenti: nessuna nuova chiamata a mmdc
 printf '# Seconda\n\ntesto\n' > "$W/vault/Seconda.md"
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i3.log" 2>&1)

@@ -143,7 +143,12 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
 
     let mut result = BuildReport::default();
     for fmt in &formats {
-        let fingerprint = latex_fingerprint(cfg, fmt, paper_spec(fmt).expect("validato"));
+        let fingerprint = latex_fingerprint(
+            cfg,
+            fmt,
+            paper_spec(fmt).expect("validato"),
+            &mut manifest.files,
+        );
         let pdf = cfg.pdf_dir.join(format!("main-{fmt}.pdf"));
         let up_to_date = !opts.force
             && !opts.convert.force
@@ -162,7 +167,12 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
         // l'impronta va calcolata dopo: LaTeX può aver scritto in cartelle osservate (mermaid)
         manifest.builds.insert(
             fmt.clone(),
-            latex_fingerprint(cfg, fmt, paper_spec(fmt).expect("validato")),
+            latex_fingerprint(
+                cfg,
+                fmt,
+                paper_spec(fmt).expect("validato"),
+                &mut manifest.files,
+            ),
         );
         manifest.save(&manifest_path)?;
         result.built.push(fmt.clone());

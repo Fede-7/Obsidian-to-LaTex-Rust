@@ -9,10 +9,10 @@
 //! cache dubbia.
 
 use std::{
-    collections::BTreeMap,
-    fs,
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use walkdir::WalkDir;
 use crate::config::Config;
 
 /// Versione del formato del manifest: cambiarla invalida tutte le cache esistenti.
-pub const MANIFEST_FORMAT: u32 = 1;
+pub const MANIFEST_FORMAT: u32 = 2;
 
 /// Da incrementare quando cambia l'output della conversione (filtro, post-processing)
 /// senza che cambi la versione del pacchetto.
@@ -65,6 +65,9 @@ pub struct Manifest {
     /// Formato (`A4`, ...) -> impronta degli input LaTeX dell'ultima build riuscita.
     #[serde(default)]
     pub builds: BTreeMap<String, String>,
+    /// Hash del contenuto dei file di input LaTeX, riusato finché dimensione e data non cambiano.
+    #[serde(default)]
+    pub files: Memo,
 }
 
 impl Default for Manifest {
@@ -74,6 +77,7 @@ impl Default for Manifest {
             tool: env!("CARGO_PKG_VERSION").to_string(),
             chapters: BTreeMap::new(),
             builds: BTreeMap::new(),
+            files: Memo::new(),
         }
     }
 }
@@ -122,10 +126,78 @@ impl Manifest {
 //  Impronta degli input LaTeX
 // ============================================================
 
+/// Hash del contenuto di un file, con i dati che permettono di riusarlo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileMemo {
+    pub size: u64,
+    pub mtime_ns: u128,
+    pub sha: String,
+}
+
+/// Percorso del file -> ultimo hash calcolato.
+pub type Memo = BTreeMap<String, FileMemo>;
+
 /// Estensioni dei file LaTeX nella radice del progetto che entrano nell'impronta.
 const ROOT_EXTENSIONS: [&str; 5] = ["tex", "sty", "cls", "bib", "cfg"];
 
-fn add_tree(hasher: &mut Sha256, root: &Path, recursive: bool, only_ext: Option<&[&str]>) {
+/// Un file modificato da meno di così potrebbe cambiare ancora senza cambiare data
+/// (le date hanno una granularità): in quel caso l'hash si ricalcola sempre.
+const RACY_WINDOW_NS: u128 = 2_000_000_000;
+
+fn mtime_ns(time: SystemTime) -> u128 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn hash_file(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher)?;
+    Ok(hex(&hasher.finalize()))
+}
+
+/// Hash del contenuto di `path`: riusa quello memorizzato se dimensione e data
+/// di modifica non sono cambiate (e il file non è stato toccato da pochi istanti).
+fn content_hash(
+    path: &Path,
+    meta: &fs::Metadata,
+    memo: &mut Memo,
+    seen: &mut BTreeSet<String>,
+) -> Option<String> {
+    let key = path.to_string_lossy().into_owned();
+    let size = meta.len();
+    let mtime = meta.modified().ok().map(mtime_ns).unwrap_or(0);
+    seen.insert(key.clone());
+
+    let recent = mtime_ns(SystemTime::now()).saturating_sub(mtime) < RACY_WINDOW_NS;
+    if !recent {
+        if let Some(entry) = memo.get(&key) {
+            if entry.size == size && entry.mtime_ns == mtime {
+                return Some(entry.sha.clone());
+            }
+        }
+    }
+    let sha = hash_file(path).ok()?;
+    memo.insert(
+        key,
+        FileMemo {
+            size,
+            mtime_ns: mtime,
+            sha: sha.clone(),
+        },
+    );
+    Some(sha)
+}
+
+fn add_tree(
+    hasher: &mut Sha256,
+    root: &Path,
+    recursive: bool,
+    only_ext: Option<&[&str]>,
+    memo: &mut Memo,
+    seen: &mut BTreeSet<String>,
+) {
     if !root.exists() {
         hasher.update(b"assente");
         return;
@@ -146,20 +218,17 @@ fn add_tree(hasher: &mut Sha256, root: &Path, recursive: bool, only_ext: Option<
             }
         }
         let Ok(meta) = entry.metadata() else { continue };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
+        let Some(sha) = content_hash(path, &meta, memo, seen) else {
+            continue;
+        };
         hasher.update(
             path.strip_prefix(root)
                 .unwrap_or(path)
                 .to_string_lossy()
                 .as_bytes(),
         );
-        hasher.update(meta.len().to_le_bytes());
-        hasher.update(mtime.to_le_bytes());
+        hasher.update([0u8]);
+        hasher.update(sha.as_bytes());
         hasher.update([0u8]);
     }
 }
@@ -168,9 +237,12 @@ fn add_tree(hasher: &mut Sha256, root: &Path, recursive: bool, only_ext: Option<
 /// e pacchetti in `build/`, capitoli generati, immagini, font, copertina,
 /// opzioni di carta e percorsi configurati.
 ///
-/// Usa nome, dimensione e data di modifica dei file (non il contenuto) per
-/// restare veloce anche con molte immagini; `--force` ignora l'impronta.
-pub fn latex_fingerprint(cfg: &Config, fmt: &str, paper: &str) -> String {
+/// Conta il **contenuto** dei file: un `touch`, una copia o un `git checkout`
+/// che non cambiano i byte non invalidano il PDF. Per restare veloce con molte
+/// immagini l'hash di ogni file è memorizzato in `memo` (del manifest) e
+/// ricalcolato solo se cambiano dimensione o data di modifica; le voci di file
+/// non più presenti vengono eliminate.
+pub fn latex_fingerprint(cfg: &Config, fmt: &str, paper: &str, memo: &mut Memo) -> String {
     let mut hasher = Sha256::new();
     for part in [
         env!("CARGO_PKG_VERSION"),
@@ -184,12 +256,21 @@ pub fn latex_fingerprint(cfg: &Config, fmt: &str, paper: &str) -> String {
         hasher.update(part.as_bytes());
         hasher.update([0u8]);
     }
-    add_tree(&mut hasher, &cfg.project_dir, false, Some(&ROOT_EXTENSIONS));
-    add_tree(&mut hasher, &cfg.build_dir, false, None);
-    add_tree(&mut hasher, &cfg.chapters_dir, false, None);
-    add_tree(&mut hasher, &cfg.images_dir, true, None);
-    add_tree(&mut hasher, &cfg.sources_dir, true, None);
-    add_tree(&mut hasher, &cfg.fonts_dir, true, None);
+    let mut seen = BTreeSet::new();
+    add_tree(
+        &mut hasher,
+        &cfg.project_dir,
+        false,
+        Some(&ROOT_EXTENSIONS),
+        memo,
+        &mut seen,
+    );
+    add_tree(&mut hasher, &cfg.build_dir, false, None, memo, &mut seen);
+    add_tree(&mut hasher, &cfg.chapters_dir, false, None, memo, &mut seen);
+    add_tree(&mut hasher, &cfg.images_dir, true, None, memo, &mut seen);
+    add_tree(&mut hasher, &cfg.sources_dir, true, None, memo, &mut seen);
+    add_tree(&mut hasher, &cfg.fonts_dir, true, None, memo, &mut seen);
+    memo.retain(|key, _| seen.contains(key));
     hex(&hasher.finalize())
 }
 
@@ -243,8 +324,7 @@ mod tests {
         assert!(Manifest::load(&path).chapters.is_empty());
     }
 
-    #[test]
-    fn fingerprint_tracks_inputs() {
+    fn project() -> (tempfile::TempDir, Config) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for sub in ["build", "chapters", "Images", "fonts", "sources"] {
@@ -253,36 +333,89 @@ mod tests {
         fs::write(root.join("main.tex"), "x").unwrap();
         fs::write(root.join("chapters/a.tex"), "uno").unwrap();
         let cfg = Config::load(root, false).unwrap();
+        (dir, cfg)
+    }
 
-        let base = latex_fingerprint(&cfg, "A4", "a4paper");
-        assert_eq!(
-            base,
-            latex_fingerprint(&cfg, "A4", "a4paper"),
-            "deterministica"
-        );
-        assert_ne!(
-            base,
-            latex_fingerprint(&cfg, "Screen", "a4paper"),
-            "formato"
-        );
-        assert_ne!(base, latex_fingerprint(&cfg, "A4", "a5paper"), "carta");
+    fn set_mtime(path: &Path, seconds_ago: u64) {
+        let when = SystemTime::now() - std::time::Duration::from_secs(seconds_ago);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
 
-        // un capitolo cambia (dimensione diversa)
-        fs::write(root.join("chapters/a.tex"), "uno due").unwrap();
-        let changed = latex_fingerprint(&cfg, "A4", "a4paper");
+    #[test]
+    fn fingerprint_tracks_inputs() {
+        let (dir, cfg) = project();
+        let root = dir.path();
+        let mut memo = Memo::new();
+        let mut fp = |fmt: &str, paper: &str| latex_fingerprint(&cfg, fmt, paper, &mut memo);
+
+        let base = fp("A4", "a4paper");
+        assert_eq!(base, fp("A4", "a4paper"), "deterministica");
+        assert_ne!(base, fp("Screen", "a4paper"), "formato");
+        assert_ne!(base, fp("A4", "a5paper"), "carta");
+
+        // un capitolo cambia (stessa dimensione, contenuto diverso)
+        fs::write(root.join("chapters/a.tex"), "due").unwrap();
+        let changed = fp("A4", "a4paper");
         assert_ne!(base, changed, "capitolo modificato");
 
         // nuova immagine
         fs::write(root.join("Images/i.png"), "p").unwrap();
-        assert_ne!(
-            changed,
-            latex_fingerprint(&cfg, "A4", "a4paper"),
-            "immagine aggiunta"
-        );
+        let with_image = fp("A4", "a4paper");
+        assert_ne!(changed, with_image, "immagine aggiunta");
 
         // un file non LaTeX nella radice non conta
-        let before = latex_fingerprint(&cfg, "A4", "a4paper");
         fs::write(root.join("note.txt"), "ignorato").unwrap();
-        assert_eq!(before, latex_fingerprint(&cfg, "A4", "a4paper"));
+        assert_eq!(with_image, fp("A4", "a4paper"));
+    }
+
+    #[test]
+    fn touching_a_file_without_changing_its_content_keeps_the_fingerprint() {
+        let (dir, cfg) = project();
+        let root = dir.path();
+        fs::write(root.join("Images/i.png"), "contenuto").unwrap();
+        let mut memo = Memo::new();
+
+        let before = latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        for file in ["Images/i.png", "chapters/a.tex", "main.tex"] {
+            set_mtime(&root.join(file), 3600); // stesso contenuto, data diversa
+        }
+        assert_eq!(before, latex_fingerprint(&cfg, "A4", "a4paper", &mut memo));
+
+        // ...e un cambio di contenuto con la stessa dimensione si nota comunque
+        fs::write(root.join("Images/i.png"), "CONTENUTO").unwrap();
+        set_mtime(&root.join("Images/i.png"), 7200);
+        assert_ne!(before, latex_fingerprint(&cfg, "A4", "a4paper", &mut memo));
+    }
+
+    #[test]
+    fn memo_is_reused_for_old_unchanged_files_and_pruned() {
+        let (dir, cfg) = project();
+        let root = dir.path();
+        fs::write(root.join("Images/i.png"), "p").unwrap();
+        set_mtime(&root.join("Images/i.png"), 3600);
+        let mut memo = Memo::new();
+        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        let key = root.join("Images/i.png").to_string_lossy().into_owned();
+        assert_eq!(memo[&key].size, 1);
+
+        // finto hash memorizzato: se dimensione e data coincidono viene riusato, non ricalcolato
+        memo.get_mut(&key).unwrap().sha = "memorizzato".into();
+        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        assert_eq!(memo[&key].sha, "memorizzato");
+
+        // un file appena modificato non si fida del memo (granularità delle date)
+        fs::write(root.join("Images/i.png"), "q").unwrap();
+        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        assert_ne!(memo[&key].sha, "memorizzato");
+
+        // file eliminato: la voce sparisce
+        fs::remove_file(root.join("Images/i.png")).unwrap();
+        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        assert!(!memo.contains_key(&key));
     }
 }
