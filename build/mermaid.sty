@@ -14,7 +14,9 @@
 \newcommand{\mermaid@input}{}
 \newcommand{\mermaid@output}{}
 \newcommand{\mermaid@hash}{}
-\newcommand{\mermaid@directory}{mermaid}
+% Con o2l la cartella e' un path assoluto (\ubmermaiddir): LuaLaTeX scrive nella
+% -output-directory, quindi un percorso relativo finirebbe nella cartella sbagliata.
+\newcommand{\mermaid@directory}{\ifdefined\ubmermaiddir\ubmermaiddir\else mermaid\fi}
 
 \newenvironment{mermaid}{%
   \ShellEscape{mkdir -p "\mermaid@directory"}%
