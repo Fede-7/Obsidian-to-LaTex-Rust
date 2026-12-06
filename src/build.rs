@@ -317,6 +317,10 @@ pub fn mermaid_format_dir(cfg: &Config, fmt: &str) -> PathBuf {
 
 /// Dopo la build: elimina i PDF dei diagrammi che non corrispondono più a
 /// nessun sorgente `.mmd` (diagrammi modificati o rimossi).
+///
+/// `mermaid.sty` nomina i PDF con l'MD5 **in maiuscolo** (`\pdf@filemdfivesum`),
+/// mentre qui lo calcoliamo in minuscolo: i nomi si confrontano senza
+/// distinguere maiuscole e minuscole, altrimenti si eliminerebbero tutti i PDF.
 fn prune_mermaid(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -328,7 +332,7 @@ fn prune_mermaid(dir: &Path) {
         match path.extension().and_then(|e| e.to_str()) {
             Some("mmd") => {
                 if let Ok(data) = fs::read(&path) {
-                    keep.insert(format!("mermaid-{}.pdf", md5_hex(&data)));
+                    keep.insert(format!("mermaid-{}.pdf", md5_hex(&data)).to_lowercase());
                 }
             }
             Some("pdf") => pdfs.push(path),
@@ -337,7 +341,7 @@ fn prune_mermaid(dir: &Path) {
     }
     for pdf in pdfs {
         let name = pdf.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if !keep.contains(name) {
+        if !keep.contains(&name.to_lowercase()) {
             debug!("diagramma non più usato: {name}");
             let _ = fs::remove_file(&pdf);
         }
@@ -527,6 +531,25 @@ mod tests {
         prune_mermaid(d);
         assert!(d.join(&keep).exists());
         assert!(!d.join("mermaid-deadbeef.pdf").exists());
+    }
+
+    #[test]
+    fn prune_keeps_uppercase_md5_names_written_by_the_latex_package() {
+        // pdftexcmds (usato da mermaid.sty) scrive l'MD5 in maiuscolo
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::write(d.join("mermaid-0.mmd"), "graph TD; A-->B").unwrap();
+        let upper = format!("mermaid-{}.pdf", md5_hex(b"graph TD; A-->B").to_uppercase());
+        assert_ne!(
+            upper,
+            upper.to_lowercase(),
+            "il caso di prova deve avere maiuscole"
+        );
+        fs::write(d.join(&upper), "pdf").unwrap();
+        fs::write(d.join("mermaid-DEADBEEF.pdf"), "vecchio").unwrap();
+        prune_mermaid(d);
+        assert!(d.join(&upper).exists(), "il PDF in uso va conservato");
+        assert!(!d.join("mermaid-DEADBEEF.pdf").exists());
     }
 
     #[test]

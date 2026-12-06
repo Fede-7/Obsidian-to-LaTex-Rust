@@ -103,7 +103,11 @@ pub fn convert_webp_to_png(dir: &Path) -> Result<()> {
 
     println!();
     println!("==========================================");
-    println!("✅ Conversione completata!");
+    if failed == 0 {
+        println!("✅ Conversione completata!");
+    } else {
+        println!("❌ Conversione terminata con errori.");
+    }
     println!("   File convertiti: {converted}");
     if failed > 0 {
         println!("   ⚠️  File falliti: {failed}");
@@ -133,6 +137,9 @@ pub fn convert_webp_to_png(dir: &Path) -> Result<()> {
         println!("   ⚠️  Ancora {fake} file .png sono in realtà WebP!");
     } else {
         println!("   ✅ Tutti i .png sono PNG veri!");
+    }
+    if failed > 0 {
+        bail!("{failed} file non convertiti (vedi sopra)");
     }
     Ok(())
 }
@@ -169,6 +176,22 @@ mod tests {
     #[test]
     fn missing_directory_is_an_error() {
         assert!(convert_webp_to_png(Path::new("/nonexistent/o2l")).is_err());
+    }
+
+    #[test]
+    fn a_corrupt_webp_makes_the_conversion_fail() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("rotta.webp"), "non sono un webp").unwrap();
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let mut ok = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut ok, ImageFormat::WebP).unwrap();
+        fs::write(dir.path().join("buona.webp"), ok.into_inner()).unwrap();
+
+        let err = convert_webp_to_png(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("1 file non convertiti"), "{err}");
+        // il file buono è stato comunque convertito, quello rotto è rimasto
+        assert!(dir.path().join("buona.png").is_file());
+        assert!(dir.path().join("rotta.webp").is_file());
     }
 
     #[test]
