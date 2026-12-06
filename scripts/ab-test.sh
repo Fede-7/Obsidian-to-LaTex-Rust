@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Confronto A/B con compilazione vera: progetto originale (bash + Lua) contro questo porting.
+#
+# uso: scripts/ab-test.sh <cartella-del-progetto-originale> [formati...]   (default: A4 Screen)
+#
+# Richiede: pandoc >= 3.8, lualatex (con i font del progetto), mmdc, poppler-utils, python3.
+# Non modifica l'originale (lo copia) né questo repository: lavora in una cartella temporanea
+# (AB_DIR per sceglierla). Esce con 1 se un controllo fallisce.
+set -uo pipefail
+
+ORIG=${1:?uso: $0 <progetto-originale> [formati...]}; shift
+FORMATS=("$@"); [ ${#FORMATS[@]} -eq 0 ] && FORMATS=(A4 Screen)
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+W=${AB_DIR:-$(mktemp -d)}
+O2L=${O2L:-$REPO/target/release/o2l}
+FAIL=0
+
+ok()   { echo "  ok   $*"; }
+bad()  { echo "  FAIL $*"; FAIL=1; }
+need() { command -v "$1" >/dev/null || { echo "manca $1"; exit 2; }; }
+for t in pandoc lualatex mmdc pdfinfo pdftotext pdftoppm python3; do need $t; done
+[ -x "$O2L" ] || (cd "$REPO" && cargo build --release -q) || exit 2
+
+echo "== Preparazione in $W"
+rm -rf "$W/A" "$W/B" "$W/vault"; mkdir -p "$W/A" "$W/B" "$W/vault"
+cp "$REPO/Obsidian-folder-example/Example.md" "$W/vault/"
+cp -r "$ORIG/." "$W/A/"; rm -rf "$W/A/.git"
+(cd "$REPO" && git ls-files | tar cf - -T -) | tar xf - -C "$W/B"
+cp -rn "$W/A/fonts" "$W/A/sources" "$W/B/" 2>/dev/null
+# l'originale compila solo A4 e Screen: nella copia si abilitano anche gli altri due, se richiesti
+sed -i "s|    # B5J)        printf|    B5J)        printf|" "$W/A/build/build.sh"
+grep -q "Print2Up)" "$W/A/build/build.sh" || \
+  sed -i "s|    B5J)        printf 'paperwidth=182mm,paperheight=257mm' ;;|&\n    Print2Up)   printf 'a5paper' ;;|" "$W/A/build/build.sh"
+for d in A B; do
+  mkdir -p "$W/$d/build/node_modules/.bin" "$W/$d/Images"
+  printf 'OBSIDIAN_NOTES_DIR="%s"\n' "$W/vault" > "$W/$d/.env"
+  python3 "$REPO/scripts/mkpng.py" "$W/$d/Images/aside.png" "$W/$d/Images/logo.png"
+done
+ln -sf "$(command -v mmdc)" "$W/A/build/node_modules/.bin/mmdc"
+# mmdc di B: conta le chiamate, per verificare la cache dei diagrammi
+CALLS="$W/mmdc-calls.txt"; : > "$CALLS"
+printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$CALLS" "$(command -v mmdc)" > "$W/B/build/node_modules/.bin/mmdc"
+chmod +x "$W/B/build/node_modules/.bin/mmdc"
+
+echo "== 1. Stesso risultato dell'originale"
+for f in "${FORMATS[@]}"; do
+  (cd "$W/A" && rm -rf pdf && timeout 600 bash build/build.sh "$f" >"$W/A-$f.log" 2>&1) || { bad "originale $f non compila (vedi $W/A-$f.log)"; continue; }
+  (cd "$W/B" && rm -rf pdf .o2l-cache && timeout 600 "$O2L" build "$f" >"$W/B-$f.log" 2>&1) || { bad "porting $f non compila (vedi $W/B-$f.log)"; continue; }
+  if python3 "$REPO/scripts/pdfcmp.py" "$W/A/pdf/main-$f.pdf" "$W/B/pdf/main-$f.pdf" 50 >"$W/cmp-$f.txt"; then
+    ok "$f identico ($(head -1 "$W/cmp-$f.txt"))"
+  else
+    bad "$f diverso"; cat "$W/cmp-$f.txt"
+  fi
+done
+
+F=${FORMATS[0]}
+echo "== 2. Build incrementale ($F)"
+rm -rf "$W/B/pdf" "$W/B/.o2l-cache" "$W/B/mermaid" "$W/B/chapters"; : > "$CALLS"
+(cd "$W/B" && "$O2L" build "$F" >"$W/B-i1.log" 2>&1) || bad "prima build"
+N1=$(wc -l < "$CALLS")
+DIAGRAMS=$(grep -c '^```mermaid' "$W/vault/Example.md" || true)
+[ "$N1" -eq "$DIAGRAMS" ] && ok "mmdc chiamato $N1 volte (uno per diagramma)" || bad "mmdc chiamato $N1 volte, diagrammi $DIAGRAMS"
+PDFS=$(ls "$W"/B/mermaid/"$F"/*.pdf 2>/dev/null | wc -l)
+[ "$PDFS" -eq "$DIAGRAMS" ] && ok "PDF dei diagrammi conservati ($PDFS)" || bad "PDF dei diagrammi: $PDFS invece di $DIAGRAMS"
+
+touch "$W/vault/Example.md"
+(cd "$W/B" && "$O2L" build "$F" >"$W/B-i2.log" 2>&1)
+grep -q "invariato" "$W/B-i2.log" && ok "nessuna modifica: PDF non ricompilato" || bad "ricompilato senza modifiche"
+
+# una nota nuova non cambia i diagrammi esistenti: nessuna nuova chiamata a mmdc
+printf '# Seconda\n\ntesto\n' > "$W/vault/Seconda.md"
+(cd "$W/B" && "$O2L" build "$F" >"$W/B-i3.log" 2>&1)
+[ "$(wc -l < "$CALLS")" -eq "$N1" ] && ok "nuova nota: nessun diagramma rigenerato" || bad "diagrammi rigenerati senza motivo"
+
+sed -i 's/\[Do Something\]/[Do Something Else]/' "$W/vault/Example.md"
+(cd "$W/B" && "$O2L" build "$F" >"$W/B-i4.log" 2>&1) || bad "build dopo modifica del diagramma"
+[ "$(wc -l < "$CALLS")" -eq $((N1 + 1)) ] && ok "diagramma modificato: una sola chiamata a mmdc" || bad "chiamate a mmdc: $(wc -l < "$CALLS") (attese $((N1 + 1)))"
+[ "$(ls "$W"/B/mermaid/"$F"/*.pdf | wc -l)" -eq "$DIAGRAMS" ] && ok "PDF vecchio rimosso" || bad "PDF dei diagrammi non coerenti"
+
+echo
+[ $FAIL -eq 0 ] && echo "TUTTO OK (lavoro in $W)" || echo "ALCUNI CONTROLLI FALLITI (log in $W)"
+exit $FAIL

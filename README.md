@@ -114,7 +114,9 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 I test di integrazione confrontano l'output con `tests/fixtures/*.expected.tex`: `Complete` ed `Example` sono stati verificati sulla pipeline originale (bash + Lua); `Layout` copre le estensioni. I test della build usano un finto `lualatex` e `mmdc`, quindi non serve TeX. Se Pandoc manca o è troppo vecchio (serve ≥ 3.8), i test che lo usano vengono saltati.
 
-L'integrazione continua (`.github/workflows/ci.yml`) esegue formattazione, clippy e test (la compilazione reale con LuaLaTeX è un job manuale). `check-sync` va lanciato in locale: richiede una copia dell'originale.
+Per un controllo con LaTeX vero, `scripts/ab-test.sh <cartella-del-progetto-originale>` compila lo stesso vault con il progetto originale e con questo porting (A4 e Screen, o i formati indicati) e confronta pagine, testo e pixel dei PDF; poi verifica la build incrementale e la cache dei diagrammi Mermaid. Richiede Pandoc ≥ 3.8, LuaLaTeX con i font del progetto, `mmdc`, poppler-utils e python3; lavora in una cartella temporanea (`AB_DIR`) senza toccare né l'originale né questo repository.
+
+L'integrazione continua (`.github/workflows/ci.yml`) esegue formattazione, clippy e test, più il job `e2e` con `scripts/ab-test.sh` (non bloccante finché non è stato visto passare su GitHub). `check-sync` va lanciato in locale: richiede una copia dell'originale.
 
 ## Differenze rispetto all'originale
 

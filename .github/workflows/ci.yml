@@ -26,29 +26,39 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
-  # Compilazione reale (LuaLaTeX + Mermaid): lenta, solo a richiesta.
+  # Compilazione vera (LuaLaTeX + Mermaid): confronta il PDF con quello del progetto originale
+  # e controlla la cache incrementale (scripts/ab-test.sh). Non bloccante finché non è
+  # stato visto passare su GitHub: i runner possono richiedere regolazioni (sandbox di Chromium).
   e2e:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: TeX Live e Pandoc
+      - name: TeX Live, font, Poppler e Pandoc
         run: |
           sudo apt-get update
-          sudo apt-get install -y texlive-luatex texlive-latex-extra texlive-fonts-extra texlive-lang-italian texlive-science latexmk
+          sudo apt-get install -y texlive-luatex texlive-lang-italian texlive-latex-extra \
+            texlive-fonts-recommended texlive-science texlive-pictures texlive-plain-generic \
+            latexmk fonts-noto-core fonts-noto-mono poppler-utils
           curl -sSL -o pandoc.deb https://github.com/jgm/pandoc/releases/download/3.8.2.1/pandoc-3.8.2.1-1-amd64.deb
           sudo dpkg -i pandoc.deb
-      - run: cargo build --release
-      - name: Build dell'esempio
+      - name: Mermaid CLI (Chromium senza sandbox sui runner)
         run: |
-          cp .env_example .env
-          sed -i 's|^OBSIDIAN_NOTES_DIR=.*|OBSIDIAN_NOTES_DIR="Obsidian-folder-example"|' .env
-          ./target/release/o2l build A4
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          npm install -g @mermaid-js/mermaid-cli
+      - name: Progetto originale (sola lettura)
+        run: git clone --depth 1 https://github.com/Fede-7/Obsidian-to-LaTex.git "$RUNNER_TEMP/originale"
+      - run: cargo build --release
+      - run: scripts/ab-test.sh "$RUNNER_TEMP/originale"
+        env:
+          AB_DIR: ${{ runner.temp }}/ab
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: pdf
-          path: pdf/
+          name: ab-logs
+          path: ${{ runner.temp }}/ab/*.log
