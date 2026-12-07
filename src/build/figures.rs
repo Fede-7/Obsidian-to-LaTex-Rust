@@ -12,10 +12,12 @@ use tracing::info;
 
 use crate::{config::Config, images::ensure_png_for_webp};
 
-/// `\includegraphics[opzioni]{percorso}`. I percorsi che iniziano con `\` sono
-/// macro della classe (es. il logo) e non si controllano qui.
-static INCLUDE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}").unwrap());
+/// `\includegraphics[opzioni]{percorso}` e `\ubcolimg[larghezza]{percorso}` (la macro
+/// delle immagini nelle colonne). I percorsi che iniziano con `\` sono macro della
+/// classe (es. il logo) e non si controllano qui.
+static INCLUDE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\\(?:includegraphics|ubcolimg)(?:\[[^\]]*\])?\{([^}]*)\}").unwrap()
+});
 
 /// Estensioni provate quando il percorso ne è senza, come fa LaTeX.
 const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "pdf"];
@@ -104,5 +106,18 @@ mod tests {
         fs::write(chapters.join("02.tex"), "\\includegraphics{logo}\n").unwrap();
 
         check_images(&chapters, &[&images, &sources]).unwrap();
+    }
+
+    #[test]
+    fn column_images_are_checked_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let chapters = dir.path().join("chapters");
+        let images = dir.path().join("Images");
+        fs::create_dir_all(&chapters).unwrap();
+        fs::create_dir_all(&images).unwrap();
+        fs::write(chapters.join("03.tex"), "\\ubcolimg[200px]{mancante.png}\n").unwrap();
+
+        let err = check_images(&chapters, &[&images]).unwrap_err().to_string();
+        assert!(err.contains("mancante.png (citata in 03.tex)"), "{err}");
     }
 }
