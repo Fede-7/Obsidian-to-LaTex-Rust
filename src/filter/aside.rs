@@ -6,9 +6,10 @@ use regex::Regex;
 use serde_json::Value;
 use tracing::warn;
 
+use super::images::{DIM_RE, NUM_RE};
 use super::{
-    plain, quote_parts, raw_block, safe_images, split_first_line, webp_to_png, DIM_RE, NUM_RE,
-    TAG_PREFIX_RE, TAG_RE,
+    plain, quote_parts, raw_block, safe_images, split_first_line, webp_to_png, TAG_PREFIX_RE,
+    TAG_RE,
 };
 use crate::text::{node_type, stringify, stringify_all, strip_ws, trim_ws};
 
