@@ -18,7 +18,7 @@ const AUX_EXTENSIONS: [&str; 5] = ["aux", "toc", "lof", "lot", "out"];
 //  Compilazione
 // ============================================================
 
-fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path) -> String {
+fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> String {
     // Le cartelle arrivano alla classe come macro (\ubfontdir, \ubimgdir, ...):
     // il LaTeX usa i path del .env senza doverli scrivere nel .cls.
     // Le estensioni del porting (o2l_layout.tex) si caricano all'inizio del
@@ -31,7 +31,7 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path) -> String {
         images = cfg.images_dir.display(),
         sources = cfg.sources_dir.display(),
         mermaid = mermaid_dir.display(),
-        main = cfg.main_tex,
+        main = main,
     )
 }
 
@@ -134,11 +134,12 @@ pub(super) fn compile_format(
     fmt: &str,
     path_env: &OsString,
     timeout: Duration,
+    main: &str,
 ) -> Result<()> {
     let paper = paper_spec(fmt).expect("formato già validato");
     let workdir = cfg.cache_dir.join("build").join(fmt);
     let mermaid_dir = mermaid_format_dir(cfg, fmt);
-    let tex_input = latex_input(cfg, paper, &mermaid_dir);
+    let tex_input = latex_input(cfg, paper, &mermaid_dir, main);
 
     info!("\n=== Formato {fmt} ({paper}) ===");
 
@@ -217,7 +218,7 @@ mod tests {
     fn latex_input_loads_layout_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = Config::load(dir.path(), false).unwrap();
-        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"));
+        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex");
         assert!(s.starts_with("\\AtBeginDocument{\\IfFileExists{o2l_layout.tex}"));
         assert!(s.contains("\\def\\ubpaper{a4paper}"));
         assert!(s.contains("\\def\\ubmermaiddir{m/A4}"));

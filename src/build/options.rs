@@ -22,6 +22,8 @@ pub struct BuildOptions {
     pub timeout: Duration,
     /// Ricrea anche i PDF dei formati invariati.
     pub force: bool,
+    /// Include tutti i capitoli di `chapters/` invece dell'elenco di `main.tex`.
+    pub auto_chapters: bool,
 }
 
 impl Default for BuildOptions {
@@ -31,6 +33,7 @@ impl Default for BuildOptions {
             convert: ConvertOptions::default(),
             timeout: Duration::from_secs(600),
             force: false,
+            auto_chapters: false,
         }
     }
 }

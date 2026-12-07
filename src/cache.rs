@@ -242,13 +242,19 @@ fn add_tree(
 /// immagini l'hash di ogni file è memorizzato in `memo` (del manifest) e
 /// ricalcolato solo se cambiano dimensione o data di modifica; le voci di file
 /// non più presenti vengono eliminate.
-pub fn latex_fingerprint(cfg: &Config, fmt: &str, paper: &str, memo: &mut Memo) -> String {
+pub fn latex_fingerprint(
+    cfg: &Config,
+    fmt: &str,
+    paper: &str,
+    main: &str,
+    memo: &mut Memo,
+) -> String {
     let mut hasher = Sha256::new();
     for part in [
         env!("CARGO_PKG_VERSION"),
         fmt,
         paper,
-        &cfg.main_tex,
+        main,
         &cfg.fonts_dir.to_string_lossy(),
         &cfg.images_dir.to_string_lossy(),
         &cfg.sources_dir.to_string_lossy(),
@@ -351,7 +357,8 @@ mod tests {
         let (dir, cfg) = project();
         let root = dir.path();
         let mut memo = Memo::new();
-        let mut fp = |fmt: &str, paper: &str| latex_fingerprint(&cfg, fmt, paper, &mut memo);
+        let mut fp =
+            |fmt: &str, paper: &str| latex_fingerprint(&cfg, fmt, paper, &cfg.main_tex, &mut memo);
 
         let base = fp("A4", "a4paper");
         assert_eq!(base, fp("A4", "a4paper"), "deterministica");
@@ -380,16 +387,22 @@ mod tests {
         fs::write(root.join("Images/i.png"), "contenuto").unwrap();
         let mut memo = Memo::new();
 
-        let before = latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        let before = latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         for file in ["Images/i.png", "chapters/a.tex", "main.tex"] {
             set_mtime(&root.join(file), 3600); // stesso contenuto, data diversa
         }
-        assert_eq!(before, latex_fingerprint(&cfg, "A4", "a4paper", &mut memo));
+        assert_eq!(
+            before,
+            latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo)
+        );
 
         // ...e un cambio di contenuto con la stessa dimensione si nota comunque
         fs::write(root.join("Images/i.png"), "CONTENUTO").unwrap();
         set_mtime(&root.join("Images/i.png"), 7200);
-        assert_ne!(before, latex_fingerprint(&cfg, "A4", "a4paper", &mut memo));
+        assert_ne!(
+            before,
+            latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo)
+        );
     }
 
     #[test]
@@ -399,23 +412,23 @@ mod tests {
         fs::write(root.join("Images/i.png"), "p").unwrap();
         set_mtime(&root.join("Images/i.png"), 3600);
         let mut memo = Memo::new();
-        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         let key = root.join("Images/i.png").to_string_lossy().into_owned();
         assert_eq!(memo[&key].size, 1);
 
         // finto hash memorizzato: se dimensione e data coincidono viene riusato, non ricalcolato
         memo.get_mut(&key).unwrap().sha = "memorizzato".into();
-        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         assert_eq!(memo[&key].sha, "memorizzato");
 
         // un file appena modificato non si fida del memo (granularità delle date)
         fs::write(root.join("Images/i.png"), "q").unwrap();
-        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         assert_ne!(memo[&key].sha, "memorizzato");
 
         // file eliminato: la voce sparisce
         fs::remove_file(root.join("Images/i.png")).unwrap();
-        latex_fingerprint(&cfg, "A4", "a4paper", &mut memo);
+        latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         assert!(!memo.contains_key(&key));
     }
 }

@@ -18,6 +18,7 @@ use crate::{
     convert::{Converter, NotesFailed},
 };
 
+mod auto_chapters;
 mod figures;
 mod latex;
 mod mermaid;
@@ -26,6 +27,7 @@ mod vault;
 
 pub use options::{paper_spec, resolve_formats, BuildOptions, DEFAULT_FORMATS, KNOWN_FORMATS};
 
+use auto_chapters::write_auto_main;
 use figures::prepare_images;
 use latex::compile_format;
 pub use mermaid::mermaid_format_dir;
@@ -74,12 +76,21 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     prepare_images(cfg)?;
     let path_env = prepare_mermaid(cfg, opts.timeout)?;
 
+    // file da compilare al posto di main.tex, e la sua chiave nell'impronta: il
+    // contenuto generato dipende da main.tex e da chapters/, già nell'impronta
+    let (main, main_key) = if opts.auto_chapters {
+        (write_auto_main(cfg)?, "auto-chapters".to_string())
+    } else {
+        (cfg.main_tex.clone(), cfg.main_tex.clone())
+    };
+
     let mut result = BuildReport::default();
     for fmt in &formats {
         let fingerprint = latex_fingerprint(
             cfg,
             fmt,
             paper_spec(fmt).expect("validato"),
+            &main_key,
             &mut manifest.files,
         );
         let pdf = cfg.pdf_dir.join(format!("main-{fmt}.pdf"));
@@ -96,7 +107,7 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
         // un formato fallito non deve lasciare un'impronta "buona"
         manifest.builds.remove(fmt);
         manifest.save(&manifest_path)?;
-        compile_format(cfg, fmt, &path_env, opts.timeout)?;
+        compile_format(cfg, fmt, &path_env, opts.timeout, &main)?;
         // l'impronta va calcolata dopo: LaTeX può aver scritto in cartelle osservate (mermaid)
         manifest.builds.insert(
             fmt.clone(),
@@ -104,6 +115,7 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
                 cfg,
                 fmt,
                 paper_spec(fmt).expect("validato"),
+                &main_key,
                 &mut manifest.files,
             ),
         );

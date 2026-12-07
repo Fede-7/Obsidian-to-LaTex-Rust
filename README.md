@@ -56,6 +56,7 @@ La configurazione (`.env`) è identica all'originale più `CACHE_DIR` (default `
 | `-j N` | note convertite in parallelo (0 = un job per core) |
 | `--timeout S` | timeout in secondi di ogni processo esterno (default 600) |
 | `--watch` | (solo `build`) resta in attesa e ricompila; un errore non chiude il programma |
+| `--auto-chapters` | (solo `build`) include tutti i `.tex` di `chapters/` in ordine alfabetico, invece di quelli elencati in `main.tex`; il `main.tex` non viene modificato (si compila una copia generata in `.o2l-cache/`) |
 | `-v` / `-q` | più / meno messaggi (globali; `-vv` = traccia) |
 
 Codici di uscita: `0` ok, `1` errore, `2` uso errato, `3` una o più note non convertite.
@@ -124,6 +125,7 @@ L'integrazione continua (`.github/workflows/ci.yml`) esegue formattazione, clipp
 - Negli escape dei titoli dei callout, `\`, `~` e `^` producono comandi LaTeX validi (`\textbackslash{}`, `\textasciitilde{}`, `\textasciicircum{}`) invece di sequenze che LaTeX leggeva come accenti.
 - `lstlanguages` nei metadati YAML funziona anche con Pandoc 3.8 (nell'originale `pandoc.utils.to_table` non esiste e il filtro andava in errore).
 - Formati predefiniti `A4` e `Screen`, come nell'originale; `B5J` e `Print2Up` si richiedono esplicitamente.
-- Build incrementale, conversione parallela, `--watch`, `--keep-going`, timeout e `check-sync` sono aggiunte del porting.
+- Build incrementale, conversione parallela, `--watch`, `--keep-going`, `--auto-chapters`, timeout e `check-sync` sono aggiunte del porting.
+- Colonne `[!2colum]` spezzabili tra pagine (multicols); con una tabella dentro, la colonna resta su una pagina (multicols non ammette tabelle longtable).
 - `package-lock.json` non è incluso: conteneva path locali dell'autore.
 - Immagini: la build crea il `.png` accanto a ogni `.webp` che non ne ha uno aggiornato, senza cancellare l'originale (`convert-images`, invece, lo sostituisce). Se un'immagine citata dai capitoli non esiste, la build si ferma prima di LuaLaTeX ed elenca tutte le mancanti con il capitolo che le cita (exit 1).

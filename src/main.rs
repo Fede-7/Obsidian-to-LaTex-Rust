@@ -88,6 +88,11 @@ enum Command {
         /// Dopo la build resta in attesa e ricompila a ogni modifica di note e file LaTeX
         #[arg(long)]
         watch: bool,
+
+        /// Include tutti i capitoli di chapters/ (in ordine alfabetico) invece di
+        /// quelli elencati in main.tex; main.tex non viene modificato
+        #[arg(long)]
+        auto_chapters: bool,
     },
     /// Converte note Markdown in frammenti .tex
     MdToTex {
@@ -148,6 +153,7 @@ fn run(cli: Cli) -> Result<()> {
             formats,
             convert,
             watch,
+            auto_chapters,
         } => {
             let cfg = Config::load(&project_dir, true)?;
             let opts = BuildOptions {
@@ -155,6 +161,7 @@ fn run(cli: Cli) -> Result<()> {
                 convert: convert.options(),
                 timeout: Duration::from_secs(convert.timeout),
                 force: convert.force,
+                auto_chapters,
             };
             // formato e opzioni errati prima di qualunque effetto collaterale
             build::resolve_formats(&opts.formats)?;
