@@ -13,11 +13,13 @@
 
 mod callout;
 mod code;
+mod frontmatter;
 mod images;
 pub mod langs;
 
 use callout::callout;
 use code::{code, custom_languages};
+use frontmatter::frontmatter;
 mod aside;
 mod columns;
 
@@ -41,6 +43,7 @@ pub(super) static TAG_PREFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\[![^\]]+\]\s*").unwrap());
 /// Applica tutte le trasformazioni al documento Pandoc (formato JSON).
 pub fn apply(doc: &mut Value) {
+    frontmatter(doc);
     let custom = custom_languages(doc);
 
     walk_pass(doc, &mut |node| aside(node).or_else(|| two_columns(node)));
