@@ -36,7 +36,7 @@ use crate::{
 /// Template dei frammenti: usato solo se `build/md-to-tex.template` non esiste.
 const EMBEDDED_TEMPLATE: &str = include_str!("../build/md-to-tex.template");
 
-const MARKDOWN_FORMAT: &str =
+pub(crate) const MARKDOWN_FORMAT: &str =
     "markdown+wikilinks_title_after_pipe-implicit_figures+lists_without_preceding_blankline";
 
 // ============================================================

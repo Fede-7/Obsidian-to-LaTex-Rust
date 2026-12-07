@@ -57,6 +57,16 @@ La configurazione (`.env`) è identica all'originale più `CACHE_DIR` (default `
 | `--timeout S` | timeout in secondi di ogni processo esterno (default 600) |
 | `--watch` | (solo `build`) resta in attesa e ricompila; un errore non chiude il programma |
 | `--auto-chapters` | (solo `build`) include tutti i `.tex` di `chapters/` in ordine alfabetico, invece di quelli elencati in `main.tex`; il `main.tex` non viene modificato (si compila una copia generata in `.o2l-cache/`) |
+
+### Export HTML / EPUB
+
+`o2l export html|epub` produce un documento leggibile su tablet e telefono dalle stesse note, senza LaTeX. Un capitolo per nota (EPUB), indice in testa, wikilink e immagini come in Pandoc; i callout diventano etichette in grassetto (`**Teorema.** Titolo`), perché il filtro LaTeX non si applica.
+
+| Opzione | Effetto |
+|---|---|
+| `--only NOTA,...` / `--tag TAG,...` | stessa selezione della build parziale |
+| `--title TESTO` | titolo del documento (default: Appunti) |
+| `--output FILE` | file di uscita (default: `PDF_DIR/appunti.html` o `.epub`) |
 | `-v` / `-q` | più / meno messaggi (globali; `-vv` = traccia) |
 
 Codici di uscita: `0` ok, `1` errore, `2` uso errato, `3` una o più note non convertite.

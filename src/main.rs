@@ -1,4 +1,5 @@
 use std::{
+    fs,
     io::{self, Read},
     path::PathBuf,
     process::ExitCode,
@@ -14,7 +15,7 @@ use obsidian_to_latex::{
     check,
     config::Config,
     convert::{ConvertOptions, Converter, NotesFailed},
-    filter, images, logging, sync, watch,
+    export, filter, images, logging, sync, watch,
 };
 use tracing::{error, info};
 
@@ -109,6 +110,26 @@ enum Command {
 
         #[command(flatten)]
         convert: ConvertArgs,
+    },
+    /// Esporta le note in HTML o EPUB (senza LaTeX), con la stessa selezione di build
+    Export {
+        /// Formato: html oppure epub
+        format: String,
+        /// File di uscita (default: PDF_DIR/appunti.<formato>)
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Titolo del documento
+        #[arg(long, default_value = "Appunti")]
+        title: String,
+        /// Solo queste note (nome senza .md, separate da virgola)
+        #[arg(long, value_name = "NOTA", value_delimiter = ',')]
+        only: Vec<String>,
+        /// Solo le note con questo tag
+        #[arg(long, value_name = "TAG", value_delimiter = ',')]
+        tag: Vec<String>,
+        /// Timeout in secondi di pandoc
+        #[arg(long, default_value_t = 600, value_name = "SECONDI")]
+        timeout: u64,
     },
     /// Controlla le note senza compilare: wikilink e immagini mancanti, titoli saltati
     Check {
@@ -213,6 +234,36 @@ fn run(cli: Cli) -> Result<()> {
             let mut doc = serde_json::from_str(&input).context("JSON di pandoc non valido")?;
             filter::apply(&mut doc);
             serde_json::to_writer(io::stdout().lock(), &doc)?;
+            Ok(())
+        }
+        Command::Export {
+            format,
+            output,
+            title,
+            only,
+            tag,
+            timeout,
+        } => {
+            let cfg = Config::load(&project_dir, false)?;
+            let format = export::Format::parse(&format)?;
+            let mut select = normalize_names(&only);
+            if !tag.is_empty() {
+                select.extend(select_by_tags(&cfg, &tag)?);
+                select.sort();
+                select.dedup();
+            }
+            let output = output
+                .unwrap_or_else(|| cfg.pdf_dir.join(format!("appunti.{}", format.extension())));
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let opts = export::ExportOptions {
+                format,
+                select,
+                title,
+            };
+            let written = export::export(&cfg, &opts, &output, Duration::from_secs(timeout))?;
+            info!("Esportazione completata -> {}", written.display());
             Ok(())
         }
         Command::Check { strict } => {
