@@ -8,6 +8,7 @@ use tracing::{debug, info, warn};
 use super::{mermaid::prune_mermaid, mermaid_format_dir, paper_spec};
 use crate::{cache::sha256_hex, config::Config, proc};
 
+/// Passate LaTeX massime per formato.
 const MAX_PASSES: usize = 4;
 
 /// Estensioni dei file ausiliari che devono stabilizzarsi.

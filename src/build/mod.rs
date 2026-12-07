@@ -24,7 +24,6 @@ pub const KNOWN_FORMATS: [&str; 4] = ["A4", "Print2Up", "B5J", "Screen"];
 /// Formati generati senza argomenti (come nel progetto originale; gli altri su richiesta).
 pub const DEFAULT_FORMATS: [&str; 2] = ["A4", "Screen"];
 
-/// Passate LaTeX massime per formato.
 mod latex;
 mod mermaid;
 mod vault;
