@@ -11,6 +11,7 @@ use clap::{Args, Parser, Subcommand};
 use obsidian_to_latex::{
     build::{self, BuildOptions},
     cache::Manifest,
+    check,
     config::Config,
     convert::{ConvertOptions, Converter, NotesFailed},
     filter, images, logging, sync, watch,
@@ -104,6 +105,12 @@ enum Command {
         #[command(flatten)]
         convert: ConvertArgs,
     },
+    /// Controlla le note senza compilare: wikilink e immagini mancanti, titoli saltati
+    Check {
+        /// Esce con errore anche per gli avvisi (titoli saltati, note senza titolo)
+        #[arg(long)]
+        strict: bool,
+    },
     /// Converte i file .webp in .png
     ConvertImages {
         /// Cartella delle immagini (default: IMAGES_DIR)
@@ -189,6 +196,34 @@ fn run(cli: Cli) -> Result<()> {
             let mut doc = serde_json::from_str(&input).context("JSON di pandoc non valido")?;
             filter::apply(&mut doc);
             serde_json::to_writer(io::stdout().lock(), &doc)?;
+            Ok(())
+        }
+        Command::Check { strict } => {
+            let cfg = Config::load(&project_dir, false)?;
+            let vault = cfg.obsidian_dir().unwrap_or_else(|_| cfg.md_dir.clone());
+            let (notes, known) = check::load_vault(&vault, &cfg.images_dir)?;
+            let issues = check::check_all(&notes, &known);
+            let (mut errors, mut warnings) = (0, 0);
+            for issue in &issues {
+                let text = format!("{}:{}: {}", issue.file, issue.line, issue.message);
+                match issue.level {
+                    check::Level::Error => {
+                        errors += 1;
+                        error!("{text}");
+                    }
+                    check::Level::Warning => {
+                        warnings += 1;
+                        tracing::warn!("{text}");
+                    }
+                }
+            }
+            if errors > 0 || (strict && warnings > 0) {
+                bail!("{errors} errori, {warnings} avvisi in {} note", notes.len());
+            }
+            info!(
+                "Controllo completato: {} note, {warnings} avvisi",
+                notes.len()
+            );
             Ok(())
         }
         Command::CheckSync {
