@@ -424,7 +424,11 @@ mod build {
             fs::create_dir_all(root.join("shim")).unwrap();
             fs::create_dir_all(root.join("build/node_modules/.bin")).unwrap();
             fs::write(root.join(".env"), "OBSIDIAN_NOTES_DIR=\"vault\"\n").unwrap();
-            fs::write(root.join("main.tex"), "\\documentclass{article}").unwrap();
+            fs::write(
+                root.join("main.tex"),
+                "\\documentclass{article}\n\\begin{document}\n\\end{document}\n",
+            )
+            .unwrap();
             for (name, body) in notes {
                 fs::write(root.join("vault").join(name), body).unwrap();
             }

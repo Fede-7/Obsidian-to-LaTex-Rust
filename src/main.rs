@@ -94,6 +94,11 @@ enum Command {
         /// quelli elencati in main.tex; main.tex non viene modificato
         #[arg(long)]
         auto_chapters: bool,
+
+        /// Build parziale: solo le note con questo tag (frontmatter `tags:` o `#tag`),
+        /// unite a quelle di --only. Il PDF contiene solo quei capitoli
+        #[arg(long, value_name = "TAG", value_delimiter = ',')]
+        tag: Vec<String>,
     },
     /// Converte note Markdown in frammenti .tex
     MdToTex {
@@ -161,14 +166,26 @@ fn run(cli: Cli) -> Result<()> {
             convert,
             watch,
             auto_chapters,
+            tag,
         } => {
             let cfg = Config::load(&project_dir, true)?;
+            // note scelte: --only più quelle con i tag indicati; la conversione
+            // deve riguardare le stesse, altrimenti manca il capitolo
+            let mut select = normalize_names(&convert.only);
+            if !tag.is_empty() {
+                select.extend(select_by_tags(&cfg, &tag)?);
+                select.sort();
+                select.dedup();
+            }
+            let mut convert_opts = convert.options();
+            convert_opts.only = select.clone();
             let opts = BuildOptions {
                 formats,
-                convert: convert.options(),
+                convert: convert_opts,
                 timeout: Duration::from_secs(convert.timeout),
                 force: convert.force,
                 auto_chapters,
+                select,
             };
             // formato e opzioni errati prima di qualunque effetto collaterale
             build::resolve_formats(&opts.formats)?;
@@ -325,4 +342,33 @@ fn check_sync(
     } else {
         bail!("il progetto non è allineato con l'originale (vedi sopra)")
     }
+}
+
+/// Nomi di note senza spazi e senza `.md`.
+fn normalize_names(names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .map(|n| n.trim().trim_end_matches(".md").to_string())
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// Nomi (senza `.md`) delle note che hanno almeno uno dei tag indicati.
+fn select_by_tags(cfg: &Config, tags: &[String]) -> Result<Vec<String>> {
+    let vault = cfg.obsidian_dir().unwrap_or_else(|_| cfg.md_dir.clone());
+    let (notes, _) = check::load_vault(&vault, &cfg.images_dir)?;
+    let wanted: Vec<String> = tags
+        .iter()
+        .map(|t| t.trim().trim_start_matches('#').to_ascii_lowercase())
+        .collect();
+    let mut found: Vec<String> = notes
+        .iter()
+        .filter(|(_, content)| check::note_tags(content).iter().any(|t| wanted.contains(t)))
+        .map(|(file, _)| file.trim_end_matches(".md").to_string())
+        .collect();
+    found.sort();
+    if found.is_empty() {
+        bail!("nessuna nota con il tag {}", tags.join(", "));
+    }
+    Ok(found)
 }

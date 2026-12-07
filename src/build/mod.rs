@@ -78,11 +78,23 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
 
     // file da compilare al posto di main.tex, e la sua chiave nell'impronta: il
     // contenuto generato dipende da main.tex e da chapters/, già nell'impronta
-    let (main, main_key) = if opts.auto_chapters {
-        (write_auto_main(cfg)?, "auto-chapters".to_string())
+    // una build parziale (--only / --tag) usa il main generato con i soli capitoli scelti
+    let auto = opts.auto_chapters || !opts.select.is_empty();
+    let (main, main_key) = if auto {
+        (
+            write_auto_main(cfg, &opts.select)?,
+            format!("auto-chapters:{}", opts.select.join(",")),
+        )
     } else {
         (cfg.main_tex.clone(), cfg.main_tex.clone())
     };
+    if !opts.select.is_empty() {
+        info!(
+            "Build parziale: {} capitoli ({})",
+            opts.select.len(),
+            opts.select.join(", ")
+        );
+    }
 
     let mut result = BuildReport::default();
     for fmt in &formats {

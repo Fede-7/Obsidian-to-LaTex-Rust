@@ -20,11 +20,14 @@ static CHAPTER_INPUT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*\\input\{chapters/[^}]*\}\s*(%.*)?$").unwrap());
 
 /// Scrive il `main` con i capitoli automatici e restituisce il percorso da passare a `\input`.
-pub(super) fn write_auto_main(cfg: &Config) -> Result<String> {
+///
+/// Con `select` non vuoto include solo quei capitoli (nomi delle note, senza `.tex`).
+pub(super) fn write_auto_main(cfg: &Config, select: &[String]) -> Result<String> {
     let source_path = cfg.project_dir.join(&cfg.main_tex);
     let source = fs::read_to_string(&source_path)
         .with_context(|| format!("impossibile leggere {}", source_path.display()))?;
-    let chapters = chapter_names(&cfg.chapters_dir)?;
+    let chapters = select_chapters(chapter_names(&cfg.chapters_dir)?, select)
+        .with_context(|| format!("in {}", cfg.chapters_dir.display()))?;
     let generated = build_main(&source, &chapters)?;
 
     fs::create_dir_all(&cfg.cache_dir)?;
@@ -52,6 +55,22 @@ fn chapter_names(chapters: &Path) -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+/// Sceglie i capitoli (nomi `.tex`) in base alla selezione di note (nomi senza `.tex`).
+/// Senza selezione restano tutti; una nota selezionata senza capitolo è un errore.
+fn select_chapters(all: Vec<String>, select: &[String]) -> Result<Vec<String>> {
+    if select.is_empty() {
+        return Ok(all);
+    }
+    let wanted: Vec<String> = select.iter().map(|s| format!("{s}.tex")).collect();
+    if let Some(missing) = wanted.iter().find(|w| !all.contains(w)) {
+        bail!(
+            "capitolo \"{}\" non trovato",
+            missing.trim_end_matches(".tex")
+        );
+    }
+    Ok(all.into_iter().filter(|c| wanted.contains(c)).collect())
 }
 
 /// Sostituisce gli `\input{chapters/...}` di `source` con quelli di `chapters`.
@@ -135,5 +154,19 @@ mod tests {
         let out = build_main(source, &names(&["A.tex", "B.tex"])).unwrap();
         assert_eq!(out.matches("chapters/A.tex").count(), 1, "{out}");
         assert!(out.contains("chapters/B.tex"), "{out}");
+    }
+
+    #[test]
+    fn selection_keeps_only_the_chosen_chapters_in_order() {
+        let all = names(&["A.tex", "B.tex", "C.tex"]);
+        assert_eq!(
+            select_chapters(all.clone(), &names(&["C", "A"])).unwrap(),
+            names(&["A.tex", "C.tex"])
+        );
+        assert_eq!(select_chapters(all.clone(), &[]).unwrap(), all);
+        let err = select_chapters(all, &names(&["Nope"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Nope"), "{err}");
     }
 }

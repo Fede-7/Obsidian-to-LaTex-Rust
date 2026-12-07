@@ -24,6 +24,9 @@ pub struct BuildOptions {
     pub force: bool,
     /// Include tutti i capitoli di `chapters/` invece dell'elenco di `main.tex`.
     pub auto_chapters: bool,
+    /// Note da includere (nomi senza `.md`); se non vuoto la build è parziale
+    /// e include solo questi capitoli.
+    pub select: Vec<String>,
 }
 
 impl Default for BuildOptions {
@@ -34,6 +37,7 @@ impl Default for BuildOptions {
             timeout: Duration::from_secs(600),
             force: false,
             auto_chapters: false,
+            select: Vec::new(),
         }
     }
 }

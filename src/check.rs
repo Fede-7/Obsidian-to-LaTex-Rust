@@ -202,6 +202,71 @@ fn strip_inline_code(line: &str) -> String {
     out
 }
 
+/// Tag di una nota (minuscoli, senza `#`): quelli del frontmatter (`tags: [a, b]`,
+/// `tags: a, b` o lista con `- a`) e quelli inline `#tag` fuori dal codice.
+pub fn note_tags(content: &str) -> Vec<String> {
+    let mut tags = Vec::new();
+    let mut lines = content.lines().peekable();
+
+    if lines.peek().is_some_and(|l| l.trim_end() == "---") {
+        lines.next();
+        let mut in_tags_list = false;
+        for line in lines.by_ref() {
+            if line.trim_end() == "---" {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("tags:") {
+                in_tags_list = value.trim().is_empty();
+                tags.extend(split_tags(value));
+            } else if in_tags_list {
+                match line.trim_start().strip_prefix("- ") {
+                    Some(item) => tags.extend(split_tags(item)),
+                    None => in_tags_list = false,
+                }
+            }
+        }
+    }
+
+    let mut in_code = false;
+    for raw in lines {
+        let trimmed = raw.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code || HEADING_RE.is_match(raw) {
+            continue;
+        }
+        for cap in INLINE_TAG_RE.captures_iter(&strip_inline_code(raw)) {
+            tags.push(cap[1].to_ascii_lowercase());
+        }
+    }
+    tags.sort();
+    tags.dedup();
+    tags
+}
+
+/// `#tag` in una riga (non preceduto da lettere, così non cattura URL o ancore).
+static INLINE_TAG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|\s)#([A-Za-z][\w/-]*)").unwrap());
+
+/// Valori di un campo `tags:` in formato `[a, b]` o `a, b`, senza `#` e virgolette.
+fn split_tags(value: &str) -> Vec<String> {
+    value
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(|t| {
+            t.trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+                .trim_start_matches('#')
+        })
+        .filter(|t| !t.is_empty())
+        .map(|t| t.to_ascii_lowercase())
+        .collect()
+}
+
 /// Legge la vault: note `.md` e tutti i file (vault e cartella immagini).
 pub fn load_vault(vault: &Path, images: &Path) -> Result<(Vec<(String, String)>, Known)> {
     if !vault.is_dir() {
@@ -300,5 +365,22 @@ mod tests {
         assert!(issues
             .iter()
             .any(|i| i.message.contains("primo livello") && i.level == Level::Warning));
+    }
+
+    #[test]
+    fn tags_come_from_frontmatter_and_inline_text() {
+        let text = "---\ntitle: X\ntags: [Esame, analisi]\n---\n# Titolo #nonunTag\nTesto #Algebra e `#codice` e https://a.it/#frag\n```\n#nemmeno\n```\n";
+        assert_eq!(note_tags(text), vec!["algebra", "analisi", "esame"]);
+    }
+
+    #[test]
+    fn tags_list_form_in_frontmatter() {
+        let text = "---\ntags:\n  - fisica\n  - \"lab\"\nautore: me\n---\nCorpo\n";
+        assert_eq!(note_tags(text), vec!["fisica", "lab"]);
+    }
+
+    #[test]
+    fn note_without_tags_has_none() {
+        assert!(note_tags("# Solo titolo\n").is_empty());
     }
 }
