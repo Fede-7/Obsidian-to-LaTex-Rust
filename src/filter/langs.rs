@@ -129,9 +129,29 @@ pub fn callout_environment(kind: &str) -> Option<&'static str> {
         "warning" | "warn" | "important" | "caution" => "warningbox",
         "error" | "danger" | "bug" | "fail" => "errorbox",
         "def" => "Definition",
+        // teoremi e dimostrazioni: numerati per sezione in o2l_layout.tex
+        "teorema" | "theorem" => "ubteorema",
+        "lemma" => "ubLemma",
+        "proposizione" | "proposition" => "ubproposizione",
+        "corollario" | "corollary" => "ubcorollario",
+        "dimostrazione" | "proof" => "ubdimostrazione",
         "lab" | "laboratorio" | "pratica" => "labbox",
         // il titolo del callout è l'autore
         "quote" | "citazione" | "cite" => "ubquote",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::callout_environment;
+
+    #[test]
+    fn math_callouts_map_to_their_environments() {
+        assert_eq!(callout_environment("teorema"), Some("ubteorema"));
+        assert_eq!(callout_environment("theorem"), Some("ubteorema"));
+        assert_eq!(callout_environment("lemma"), Some("ubLemma"));
+        assert_eq!(callout_environment("proof"), Some("ubdimostrazione"));
+        assert_eq!(callout_environment("sconosciuto"), None);
+    }
 }

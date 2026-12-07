@@ -40,6 +40,30 @@
 }
 \newcommand\ubtwocolsplit{\columnbreak}
 
+%% ------------------------------------------------------------
+%%  Teoremi, lemmi, proposizioni, corollari e dimostrazioni
+%%  Callout [!teorema], [!lemma], [!proposizione], [!corollario], [!dimostrazione].
+%%  I risultati sono numerati per sezione con un contatore condiviso
+%%  (Teorema 2.1, Lemma 2.2, ...). Il titolo del callout e' opzionale.
+%% ------------------------------------------------------------
+\newcounter{ubthm}[section]
+\newcommand\ub@thmbegin[2]{%
+  \refstepcounter{ubthm}%
+  \par\vspace{0.6em}\noindent
+  \textbf{#1 \thesection.\theubthm}%
+  \ifblank{#2}{}{\textbf{ (#2)}}\par\vspace{0.2em}\noindent\ignorespaces
+}
+\newcommand\ub@thmend{\par\vspace{0.6em}}
+\newenvironment{ubteorema}[1]{\ub@thmbegin{Teorema}{#1}}{\ub@thmend}
+\newenvironment{ubLemma}[1]{\ub@thmbegin{Lemma}{#1}}{\ub@thmend}
+\newenvironment{ubproposizione}[1]{\ub@thmbegin{Proposizione}{#1}}{\ub@thmend}
+\newenvironment{ubcorollario}[1]{\ub@thmbegin{Corollario}{#1}}{\ub@thmend}
+\newenvironment{ubdimostrazione}[1]{%
+  \par\vspace{0.4em}\noindent\textit{Dimostrazione\ifblank{#1}{}{ (#1)}.}\ignorespaces
+}{%
+  \hfill$\blacksquare$\par\vspace{0.6em}%
+}
+
 %% Variante non spezzabile (ubtwocolfix): due minipage. Il filtro la usa solo
 %% quando una colonna contiene una tabella, che in multicols non e' ammessa
 %% (longtable/xltabular). Una colonna resta quindi su una sola pagina.

@@ -126,6 +126,7 @@ L'integrazione continua (`.github/workflows/ci.yml`) esegue formattazione, clipp
 - `lstlanguages` nei metadati YAML funziona anche con Pandoc 3.8 (nell'originale `pandoc.utils.to_table` non esiste e il filtro andava in errore).
 - Formati predefiniti `A4` e `Screen`, come nell'originale; `B5J` e `Print2Up` si richiedono esplicitamente.
 - Build incrementale, conversione parallela, `--watch`, `--keep-going`, `--auto-chapters`, timeout e `check-sync` sono aggiunte del porting.
+- Ambienti matematici: i callout `[!teorema]`, `[!lemma]`, `[!proposizione]`, `[!corollario]` sono numerati per sezione con un contatore condiviso (`Teorema 2.1`); `[!dimostrazione]` finisce con il quadratino. Il titolo del callout è opzionale. I rimandi tra teoremi (`vedi Teorema 2.1`) non sono ancora supportati.
 - Frontmatter della nota: `title` diventa il titolo del capitolo (sostituisce il `#` iniziale); `author`, `date` e `abstract` compaiono sotto il titolo. L'originale ignora questi campi.
 - Colonne `[!2colum]` spezzabili tra pagine (multicols); con una tabella dentro, la colonna resta su una pagina (multicols non ammette tabelle longtable).
 - `package-lock.json` non è incluso: conteneva path locali dell'autore.
