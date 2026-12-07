@@ -11,10 +11,12 @@
 //! 4. callout `[!tipo]` -> ambienti della classe
 //! 5. codice: blocchi -> `ubcode` / `mermaid`, inline non ASCII -> `\JetBrains`
 
+mod callout;
 mod code;
 mod images;
 pub mod langs;
 
+use callout::callout;
 use code::{code, custom_languages};
 mod aside;
 mod columns;
@@ -29,7 +31,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{json, Value};
 
-use crate::text::{escape_latex, node_type, stringify_all, trim_ws};
+use crate::text::node_type;
 
 /// `[!tipo]` all'inizio della riga.
 pub(super) static TAG_RE: LazyLock<Regex> =
@@ -81,7 +83,7 @@ pub(super) fn raw_block(text: impl Into<String>) -> Value {
     json!({"t": "RawBlock", "c": ["tex", text.into()]})
 }
 
-fn raw_inline(text: impl Into<String>) -> Value {
+pub(super) fn raw_inline(text: impl Into<String>) -> Value {
     json!({"t": "RawInline", "c": ["tex", text.into()]})
 }
 
@@ -123,61 +125,4 @@ pub(super) fn quote_parts(node: &Value) -> Option<(&Vec<Value>, &Vec<Value>)> {
         return None;
     }
     Some((content, inlines))
-}
-
-// ============================================================
-//  Callout [!tipo]
-// ============================================================
-
-fn callout(node: &Value) -> Option<Vec<Value>> {
-    let (content, inlines) = quote_parts(node)?;
-
-    let (title_inlines, mut body) = split_first_line(inlines);
-    let first_line = stringify_all(&title_inlines);
-    let kind = TAG_RE.captures(&first_line)?[1].to_lowercase();
-    let env = langs::callout_environment(trim_ws(&kind))?;
-
-    let raw_title = TAG_PREFIX_RE.replace(&first_line, "");
-    let title = escape_latex(trim_ws(&raw_title));
-
-    // \begin{ambiente}{titolo} come primo elemento del primo paragrafo
-    body.insert(0, raw_inline(format!("\\begin{{{env}}}{{{title}}}")));
-
-    let mut blocks = vec![plain(body)];
-    blocks.extend(content.iter().skip(1).cloned());
-    blocks.push(raw_block(format!("\\end{{{env}}}")));
-    Some(blocks)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn plain_blockquote_is_untouched() {
-        let quote = json!({"t":"BlockQuote","c":[{"t":"Para","c":[{"t":"Str","c":"ciao"}]}]});
-        assert!(callout(&quote).is_none());
-        assert!(aside(&quote).is_none());
-    }
-
-    #[test]
-    fn callout_with_title() {
-        let quote = json!({"t":"BlockQuote","c":[{"t":"Para","c":[
-            {"t":"Str","c":"[!warning]"},{"t":"Space"},{"t":"Str","c":"Attenzione_1"},
-            {"t":"SoftBreak"},{"t":"Str","c":"testo"}
-        ]}]});
-        let out = callout(&quote).unwrap();
-        assert_eq!(out.len(), 2);
-        assert_eq!(
-            out[0]["c"][0]["c"][1].as_str().unwrap(),
-            "\\begin{warningbox}{Attenzione\\_1}"
-        );
-        assert_eq!(out[1]["c"][1].as_str().unwrap(), "\\end{warningbox}");
-    }
-
-    #[test]
-    fn unknown_callout_kind_is_untouched() {
-        let quote = json!({"t":"BlockQuote","c":[{"t":"Para","c":[{"t":"Str","c":"[!boh]"}]}]});
-        assert!(callout(&quote).is_none());
-    }
 }
