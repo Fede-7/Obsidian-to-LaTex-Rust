@@ -7,18 +7,15 @@
 //!    passate quante servono perché indice e riferimenti si stabilizzino;
 //!    se nessun input è cambiato il formato viene saltato
 
-use std::{
-    collections::BTreeSet, env, ffi::OsString, fs, path::Path, process::Command, time::Duration,
-};
+use std::{collections::BTreeSet, fs, time::Duration};
 
 use anyhow::{anyhow, bail, Context, Result};
-use tracing::{debug, info, warn};
+use tracing::info;
 
 use crate::{
-    cache::{latex_fingerprint, sha256_hex, Manifest},
+    cache::{latex_fingerprint, Manifest},
     config::Config,
     convert::{ConvertOptions, Converter, NotesFailed},
-    proc,
 };
 
 /// Formati noti, nell'ordine di presentazione.
@@ -28,17 +25,14 @@ pub const KNOWN_FORMATS: [&str; 4] = ["A4", "Print2Up", "B5J", "Screen"];
 pub const DEFAULT_FORMATS: [&str; 2] = ["A4", "Screen"];
 
 /// Passate LaTeX massime per formato.
+mod latex;
 mod mermaid;
 mod vault;
 
+use latex::compile_format;
 pub use mermaid::mermaid_format_dir;
-use mermaid::{prepare_mermaid, prune_mermaid};
+use mermaid::prepare_mermaid;
 pub use vault::link_notes;
-
-const MAX_PASSES: usize = 4;
-
-/// Estensioni dei file ausiliari che devono stabilizzarsi.
-const AUX_EXTENSIONS: [&str; 5] = ["aux", "toc", "lof", "lot", "out"];
 
 /// Opzioni di `o2l build`.
 #[derive(Debug, Clone)]
@@ -196,177 +190,6 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     Ok(result)
 }
 
-// ============================================================
-//  Compilazione
-// ============================================================
-
-fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path) -> String {
-    // Le cartelle arrivano alla classe come macro (\ubfontdir, \ubimgdir, ...):
-    // il LaTeX usa i path del .env senza doverli scrivere nel .cls.
-    // Le estensioni del porting (o2l_layout.tex) si caricano all'inizio del
-    // documento, così la classe resta identica a quella originale.
-    format!(
-        "\\AtBeginDocument{{\\IfFileExists{{o2l_layout.tex}}{{\\input{{o2l_layout.tex}}}}{{}}}}\
-         \\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
-         \\def\\ubsrcdir{{{sources}/}}\\def\\ubmermaiddir{{{mermaid}}}\\input{{{main}}}",
-        fonts = cfg.fonts_dir.display(),
-        images = cfg.images_dir.display(),
-        sources = cfg.sources_dir.display(),
-        mermaid = mermaid_dir.display(),
-        main = cfg.main_tex,
-    )
-}
-
-/// Ultimo file aperto e non ancora chiuso nel log di TeX fino al punto dell'errore.
-///
-/// TeX scrive `(percorso/file.tex` all'apertura e `)` alla chiusura; ogni
-/// parentesi aperta, anche nel testo dei messaggi, entra nello stack così
-/// quelle chiuse restano in pari. Euristica: i nomi spezzati a fine riga
-/// (79 colonne) possono sfuggire.
-fn error_source(log_before_error: &str) -> Option<String> {
-    use regex::Regex;
-    use std::sync::LazyLock;
-    static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(([^\s()]*)|\)").unwrap());
-    const EXTENSIONS: [&str; 6] = [".tex", ".sty", ".cls", ".def", ".cfg", ".fd"];
-
-    let mut stack: Vec<Option<&str>> = Vec::new();
-    for cap in TOKEN.captures_iter(log_before_error) {
-        match cap.get(1) {
-            Some(name) => {
-                let name = name.as_str();
-                stack.push(EXTENSIONS.iter().any(|e| name.ends_with(e)).then_some(name));
-            }
-            None => {
-                stack.pop();
-            }
-        }
-    }
-    stack
-        .iter()
-        .rev()
-        .flatten()
-        .next()
-        .map(|f| f.trim_start_matches("./").to_string())
-}
-
-/// Impronta dei file ausiliari: quando non cambia più, i riferimenti sono stabili.
-fn aux_digest(workdir: &Path) -> String {
-    let mut parts: Vec<Vec<u8>> = Vec::new();
-    for ext in AUX_EXTENSIONS {
-        parts.push(fs::read(workdir.join(format!("main.{ext}"))).unwrap_or_default());
-    }
-    let refs: Vec<&[u8]> = parts.iter().map(|p| p.as_slice()).collect();
-    sha256_hex(&refs)
-}
-
-fn lualatex(
-    cfg: &Config,
-    workdir: &Path,
-    tex_input: &str,
-    path_env: &OsString,
-    timeout: Duration,
-    fmt: &str,
-) -> Result<()> {
-    // TEXINPUTS con la cartella build/ davanti e i percorsi di sistema in coda
-    let texinputs = env::join_paths([cfg.build_dir.as_path(), Path::new("")])?;
-    let mut cmd = Command::new("lualatex");
-    cmd.current_dir(&cfg.project_dir)
-        .env("TEXINPUTS", texinputs)
-        // i path da .env possono essere assoluti (es. MERMAID_DIR): con la modalità
-        // paranoica di TeX la scrittura del sorgente mermaid fallisce
-        .env("openout_any", "a")
-        .env("PATH", path_env)
-        .arg("--shell-escape")
-        .arg("-jobname=main")
-        .arg(format!("-output-directory={}", workdir.display()))
-        .args(["-interaction=nonstopmode", "-halt-on-error"])
-        .arg(tex_input);
-    let out = proc::run(cmd, None, Some(timeout))?;
-    if !out.status.success() {
-        let log = fs::read_to_string(workdir.join("main.log")).unwrap_or_default();
-        // dal log: le righe d'errore di TeX ("! ...") con un po' di contesto
-        let mut detail = String::new();
-        let lines: Vec<&str> = log.lines().collect();
-        if let Some(i) = lines.iter().position(|l| l.starts_with('!')) {
-            let end = lines[i..]
-                .iter()
-                .position(|l| l.starts_with("Here is how much"))
-                .map_or(lines.len().min(i + 8), |n| i + n);
-            detail = lines[i..end.min(i + 8)].join("\n").trim_end().to_string();
-            // il log non dice in quale file è l'errore: lo si ricava dalle parentesi dei file aperti
-            let before: usize = lines[..i].iter().map(|l| l.len() + 1).sum();
-            if let Some(file) = error_source(&log[..before.min(log.len())]) {
-                detail = format!("(file: {file})\n{detail}");
-            }
-        }
-        if detail.is_empty() {
-            detail = proc::tail_lines(&String::from_utf8_lossy(&out.stdout), 12);
-        }
-        bail!(
-            "lualatex (formato {fmt}) è terminato con {}:\n{detail}\n(log completo: {})",
-            out.status,
-            workdir.join("main.log").display()
-        );
-    }
-    Ok(())
-}
-
-fn compile_format(cfg: &Config, fmt: &str, path_env: &OsString, timeout: Duration) -> Result<()> {
-    let paper = paper_spec(fmt).expect("formato già validato");
-    let workdir = cfg.cache_dir.join("build").join(fmt);
-    let mermaid_dir = mermaid_format_dir(cfg, fmt);
-    let tex_input = latex_input(cfg, paper, &mermaid_dir);
-
-    info!("\n=== Formato {fmt} ({paper}) ===");
-
-    // cartella di lavoro pulita: nessun aux di un'esecuzione interrotta può essere letto
-    let _ = fs::remove_dir_all(&workdir);
-    fs::create_dir_all(&workdir)?;
-    fs::create_dir_all(&mermaid_dir)?;
-    // il pacchetto non rigenera un PDF già presente con lo stesso nome, ma i nomi
-    // dipendono dal contenuto: si ripuliscono solo i sorgenti temporanei
-    remove_ext(&mermaid_dir, "mmd");
-
-    let mut previous = String::new();
-    for pass in 1..=MAX_PASSES {
-        debug!("passata {pass}");
-        lualatex(cfg, &workdir, &tex_input, path_env, timeout, fmt)?;
-        let digest = aux_digest(&workdir);
-        if digest == previous {
-            debug!("riferimenti stabili dopo {pass} passate");
-            break;
-        }
-        if pass == MAX_PASSES {
-            warn!(
-                "formato {fmt}: i riferimenti non si sono stabilizzati dopo {MAX_PASSES} passate"
-            );
-        }
-        previous = digest;
-    }
-
-    prune_mermaid(&mermaid_dir);
-
-    fs::create_dir_all(&cfg.pdf_dir)?;
-    fs::copy(
-        workdir.join("main.pdf"),
-        cfg.pdf_dir.join(format!("main-{fmt}.pdf")),
-    )
-    .context("lualatex non ha prodotto main.pdf")?;
-    Ok(())
-}
-
-fn remove_ext(dir: &Path, ext: &str) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_file() && path.extension().is_some_and(|e| e == ext) {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,35 +224,5 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("formato \"Letter\" sconosciuto"), "{err}");
-    }
-
-    #[test]
-    fn error_source_finds_the_open_chapter() {
-        let log = "(./main.tex\nLaTeX Font Info: ok (x)\n(./chapters/Rotta.tex\n";
-        assert_eq!(error_source(log).as_deref(), Some("chapters/Rotta.tex"));
-
-        // file già chiuso: l'errore è nel file che lo contiene
-        let closed = "(./main.tex (./chapters/Alfa.tex) Overfull \\hbox (3pt too wide)\n";
-        assert_eq!(error_source(closed).as_deref(), Some("main.tex"));
-
-        // pacchetti annidati
-        let nested = "(./main.tex (/usr/share/x/pkg.sty (/usr/share/x/inner.def\n";
-        assert_eq!(
-            error_source(nested).as_deref(),
-            Some("/usr/share/x/inner.def")
-        );
-
-        assert_eq!(error_source("niente file"), None);
-    }
-
-    #[test]
-    fn latex_input_loads_layout_extensions() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = Config::load(dir.path(), false).unwrap();
-        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"));
-        assert!(s.starts_with("\\AtBeginDocument{\\IfFileExists{o2l_layout.tex}"));
-        assert!(s.contains("\\def\\ubpaper{a4paper}"));
-        assert!(s.contains("\\def\\ubmermaiddir{m/A4}"));
-        assert!(s.ends_with("\\input{main.tex}"));
     }
 }
