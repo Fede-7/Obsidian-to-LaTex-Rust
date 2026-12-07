@@ -24,10 +24,12 @@ pub const KNOWN_FORMATS: [&str; 4] = ["A4", "Print2Up", "B5J", "Screen"];
 /// Formati generati senza argomenti (come nel progetto originale; gli altri su richiesta).
 pub const DEFAULT_FORMATS: [&str; 2] = ["A4", "Screen"];
 
+mod figures;
 mod latex;
 mod mermaid;
 mod vault;
 
+use figures::prepare_images;
 use latex::compile_format;
 pub use mermaid::mermaid_format_dir;
 use mermaid::prepare_mermaid;
@@ -132,6 +134,7 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
         return Err(NotesFailed(report.failed).into());
     }
 
+    prepare_images(cfg)?;
     let path_env = prepare_mermaid(cfg, opts.timeout)?;
 
     let mut result = BuildReport::default();

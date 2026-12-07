@@ -144,6 +144,47 @@ pub fn convert_webp_to_png(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Crea il `.png` accanto a ogni `.webp` di `dir` che non ne ha uno più recente.
+///
+/// A differenza di [`convert_webp_to_png`] non cancella nulla: la build la usa,
+/// e non deve toccare gli originali. Restituisce quanti PNG ha scritto.
+pub fn ensure_png_for_webp(dir: &Path) -> Result<usize> {
+    if !dir.is_dir() {
+        return Ok(0);
+    }
+    let mut written = 0;
+    let mut failed = Vec::new();
+    for file in files_with_extension(dir, "webp") {
+        let output = file.with_extension("png");
+        if is_newer_or_equal(&output, &file) {
+            continue;
+        }
+        let result = fs::read(&file)
+            .map_err(anyhow::Error::from)
+            .and_then(|bytes| webp_to_png_bytes(&bytes))
+            .and_then(|png| fs::write(&output, png).map_err(Into::into));
+        match result {
+            Ok(()) => written += 1,
+            Err(e) => failed.push(format!("{}: {e:#}", file.display())),
+        }
+    }
+    if !failed.is_empty() {
+        bail!("immagini WebP non convertibili:\n  {}", failed.join("\n  "));
+    }
+    Ok(written)
+}
+
+/// `true` se `output` esiste ed è stato scritto dopo `source`.
+fn is_newer_or_equal(output: &Path, source: &Path) -> bool {
+    match (
+        fs::metadata(output).and_then(|m| m.modified()),
+        fs::metadata(source).and_then(|m| m.modified()),
+    ) {
+        (Ok(o), Ok(s)) => o >= s,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +240,32 @@ mod tests {
         assert!(is_webp_data(b"RIFF\x00\x00\x00\x00WEBPVP8 "));
         assert!(!is_webp_data(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"));
         assert!(!is_webp_data(b"RIFF"));
+    }
+
+    #[test]
+    fn ensure_png_keeps_the_original_and_skips_up_to_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([5, 6, 7, 255]));
+        let mut webp = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut webp, ImageFormat::WebP).unwrap();
+        fs::write(dir.path().join("a.webp"), webp.into_inner()).unwrap();
+
+        assert_eq!(ensure_png_for_webp(dir.path()).unwrap(), 1);
+        assert!(
+            dir.path().join("a.webp").is_file(),
+            "l'originale non va cancellato"
+        );
+        let bytes = fs::read(dir.path().join("a.png")).unwrap();
+        assert_eq!(&bytes[1..4], b"PNG");
+        // seconda passata: il PNG è già aggiornato, nulla da fare
+        assert_eq!(ensure_png_for_webp(dir.path()).unwrap(), 0);
+    }
+
+    #[test]
+    fn ensure_png_on_missing_directory_is_a_noop() {
+        assert_eq!(
+            ensure_png_for_webp(Path::new("/nonexistent/o2l")).unwrap(),
+            0
+        );
     }
 }

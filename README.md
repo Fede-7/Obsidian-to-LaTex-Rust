@@ -126,3 +126,4 @@ L'integrazione continua (`.github/workflows/ci.yml`) esegue formattazione, clipp
 - Formati predefiniti `A4` e `Screen`, come nell'originale; `B5J` e `Print2Up` si richiedono esplicitamente.
 - Build incrementale, conversione parallela, `--watch`, `--keep-going`, timeout e `check-sync` sono aggiunte del porting.
 - `package-lock.json` non è incluso: conteneva path locali dell'autore.
+- Immagini: la build crea il `.png` accanto a ogni `.webp` che non ne ha uno aggiornato, senza cancellare l'originale (`convert-images`, invece, lo sostituisce). Se un'immagine citata dai capitoli non esiste, la build si ferma prima di LuaLaTeX ed elenca tutte le mancanti con il capitolo che le cita (exit 1).
