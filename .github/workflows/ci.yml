@@ -44,7 +44,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y texlive-luatex texlive-lang-italian texlive-latex-extra \
             texlive-fonts-recommended texlive-science texlive-pictures texlive-plain-generic \
-            latexmk fonts-noto-core fonts-noto-mono poppler-utils
+            latexmk fonts-noto-core fonts-noto-mono fonts-noto-cjk poppler-utils
           curl -sSL -o pandoc.deb https://github.com/jgm/pandoc/releases/download/3.8.2.1/pandoc-3.8.2.1-1-amd64.deb
           sudo dpkg -i pandoc.deb
       - name: Mermaid CLI (Chromium senza sandbox sui runner)
