@@ -19,6 +19,15 @@ static INCLUDE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\\(?:includegraphics|ubcolimg)(?:\[[^\]]*\])?\{([^}]*)\}").unwrap()
 });
 
+/// Ambienti il cui contenuto è testo letterale: un `\includegraphics` scritto lì
+/// (es. in un blocco di codice LaTeX) non è un'immagine del documento.
+static LITERAL_ENV_RES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    ["ubcode", "lstlisting", "verbatim", "Verbatim", "mermaid"]
+        .iter()
+        .map(|name| Regex::new(&format!(r"(?s)\\begin\{{{name}\}}.*?\\end\{{{name}\}}")).unwrap())
+        .collect()
+});
+
 /// Estensioni provate quando il percorso ne è senza, come fa LaTeX.
 const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "pdf"];
 
@@ -29,7 +38,12 @@ pub(super) fn prepare_images(cfg: &Config) -> Result<()> {
     if made > 0 {
         info!("{made} immagini .webp convertite in .png accanto all'originale");
     }
-    check_images(&cfg.chapters_dir, &[&cfg.images_dir, &cfg.sources_dir])
+    // LaTeX compila nella cartella del progetto: un percorso come `Images/a.png`
+    // si trova anche partendo da lì
+    check_images(
+        &cfg.chapters_dir,
+        &[&cfg.images_dir, &cfg.sources_dir, &cfg.project_dir],
+    )
 }
 
 fn check_images(chapters: &Path, roots: &[&Path]) -> Result<()> {
@@ -41,7 +55,10 @@ fn check_images(chapters: &Path, roots: &[&Path]) -> Result<()> {
         if path.extension().and_then(|e| e.to_str()) != Some("tex") {
             continue;
         }
-        let tex = fs::read_to_string(&path)?;
+        let mut tex = fs::read_to_string(&path)?;
+        for re in LITERAL_ENV_RES.iter() {
+            tex = re.replace_all(&tex, "").into_owned();
+        }
         let chapter = path.file_name().unwrap_or_default().to_string_lossy();
         for cap in INCLUDE_RE.captures_iter(&tex) {
             let name = cap[1].trim();
@@ -119,5 +136,26 @@ mod tests {
 
         let err = check_images(&chapters, &[&images]).unwrap_err().to_string();
         assert!(err.contains("mancante.png (citata in 03.tex)"), "{err}");
+    }
+
+    #[test]
+    fn code_blocks_are_not_scanned_and_project_relative_paths_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let chapters = dir.path().join("chapters");
+        let images = dir.path().join("Images");
+        fs::create_dir_all(&chapters).unwrap();
+        fs::create_dir_all(&images).unwrap();
+        fs::write(images.join("logo.png"), "").unwrap();
+        fs::write(
+            chapters.join("04.tex"),
+            "\\begin{ubcode}{[LaTeX]TeX}{LaTeX}\n\\includegraphics{finta.png}\n\\end{ubcode}\n\\includegraphics{Images/logo.png}\n",
+        )
+        .unwrap();
+
+        // cercata solo in Images/, "Images/logo.png" non esiste; dalla cartella del progetto sì
+        check_images(&chapters, &[&images, dir.path()]).unwrap();
+        let err = check_images(&chapters, &[&images]).unwrap_err().to_string();
+        assert!(err.contains("Images/logo.png"), "{err}");
+        assert!(!err.contains("finta.png"), "{err}");
     }
 }

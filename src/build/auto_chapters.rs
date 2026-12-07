@@ -15,9 +15,9 @@ use crate::config::Config;
 /// File generato nella cache e compilato al posto di `main.tex`.
 const AUTO_MAIN: &str = "main-auto.tex";
 
-/// Una riga `\input{chapters/...}` (di solito intera) nel `main.tex` originale.
+/// Una riga `\input{chapters/...}`, con un eventuale commento `%` in coda, nel `main.tex` originale.
 static CHAPTER_INPUT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*\\input\{chapters/[^}]*\}\s*$").unwrap());
+    LazyLock::new(|| Regex::new(r"^\s*\\input\{chapters/[^}]*\}\s*(%.*)?$").unwrap());
 
 /// Scrive il `main` con i capitoli automatici e restituisce il percorso da passare a `\input`.
 pub(super) fn write_auto_main(cfg: &Config) -> Result<String> {
@@ -127,5 +127,13 @@ mod tests {
     #[test]
     fn missing_end_document_is_an_error() {
         assert!(build_main("\\begin{document}\n", &names(&["A.tex"])).is_err());
+    }
+
+    #[test]
+    fn inputs_with_a_trailing_comment_are_replaced_too() {
+        let source = "\\begin{document}\n\\input{chapters/A.tex} % introduzione\n\\end{document}\n";
+        let out = build_main(source, &names(&["A.tex", "B.tex"])).unwrap();
+        assert_eq!(out.matches("chapters/A.tex").count(), 1, "{out}");
+        assert!(out.contains("chapters/B.tex"), "{out}");
     }
 }
