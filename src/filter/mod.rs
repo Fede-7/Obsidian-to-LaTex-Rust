@@ -15,6 +15,9 @@ mod code;
 pub mod langs;
 
 use code::{code, custom_languages};
+mod columns;
+
+use columns::two_columns;
 
 use std::sync::LazyLock;
 
@@ -25,7 +28,8 @@ use tracing::warn;
 use crate::text::{escape_latex, node_type, stringify, stringify_all, strip_ws, trim_ws};
 
 /// `[!tipo]` all'inizio della riga.
-static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[!([^\]]+)\]").unwrap());
+pub(super) static TAG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\[!([^\]]+)\]").unwrap());
 /// `[!tipo]` più gli spazi che lo seguono.
 static TAG_PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[![^\]]+\]\s*").unwrap());
 static DIM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+)x(\d+)$").unwrap());
@@ -85,12 +89,12 @@ fn raw_inline(text: impl Into<String>) -> Value {
     json!({"t": "RawInline", "c": ["tex", text.into()]})
 }
 
-fn plain(inlines: Vec<Value>) -> Value {
+pub(super) fn plain(inlines: Vec<Value>) -> Value {
     json!({"t": "Plain", "c": inlines})
 }
 
 /// Prima riga (fino al primo `SoftBreak`/`LineBreak`) e resto di un paragrafo.
-fn split_first_line(inlines: &[Value]) -> (Vec<Value>, Vec<Value>) {
+pub(super) fn split_first_line(inlines: &[Value]) -> (Vec<Value>, Vec<Value>) {
     let mut title = Vec::new();
     let mut rest = Vec::new();
     let mut in_title = true;
@@ -109,7 +113,7 @@ fn split_first_line(inlines: &[Value]) -> (Vec<Value>, Vec<Value>) {
 }
 
 /// Contenuto di un blockquote il cui primo blocco è un paragrafo non vuoto.
-fn quote_parts(node: &Value) -> Option<(&Vec<Value>, &Vec<Value>)> {
+pub(super) fn quote_parts(node: &Value) -> Option<(&Vec<Value>, &Vec<Value>)> {
     if node_type(node) != "BlockQuote" {
         return None;
     }
@@ -225,7 +229,7 @@ fn column_image(node: &Value) -> Option<Vec<Value>> {
 }
 
 /// Sostituisce le immagini dei blocchi con la versione adatta ai contenitori.
-fn safe_images(blocks: Vec<Value>) -> Vec<Value> {
+pub(super) fn safe_images(blocks: Vec<Value>) -> Vec<Value> {
     let mut root = Value::Array(blocks);
     walk_pass(&mut root, &mut column_image);
     match root {
@@ -429,66 +433,6 @@ fn aside(node: &Value) -> Option<Vec<Value>> {
     blocks.push(raw_block("\\end{ubaside}"));
     Some(blocks)
 }
-
-// ============================================================
-//  Callout [!2colum]: due colonne della stessa larghezza
-// ============================================================
-//
-// Sintassi Obsidian (qualsiasi blocco: testo, immagini, codice, callout,
-// elenchi, tabelle, grafici mermaid):
-//   > [!2colum]
-//   >
-//   > contenuto della colonna sinistra
-//   >
-//   > ---
-//   >
-//   > contenuto della colonna destra
-//
-// Il primo `---` separa le colonne; gli eventuali `---` successivi restano
-// nella colonna destra. Alias del tag: 2col, 2cols, 2column, 2columns, 2colonne.
-
-const TWOCOL_TAGS: [&str; 6] = ["2colum", "2col", "2cols", "2column", "2columns", "2colonne"];
-
-fn two_columns(node: &Value) -> Option<Vec<Value>> {
-    let (content, inlines) = quote_parts(node)?;
-
-    let (title_inlines, rest) = split_first_line(inlines);
-    let tag = TAG_RE.captures(&stringify_all(&title_inlines))?[1].to_lowercase();
-    if !TWOCOL_TAGS.contains(&trim_ws(&tag)) {
-        return None;
-    }
-
-    let mut left: Vec<Value> = Vec::new();
-    let mut right: Vec<Value> = Vec::new();
-    let mut seen_rule = false;
-    if !rest.is_empty() {
-        left.push(plain(rest));
-    }
-    for block in content.iter().skip(1) {
-        if node_type(block) == "HorizontalRule" && !seen_rule {
-            seen_rule = true;
-        } else if seen_rule {
-            right.push(block.clone());
-        } else {
-            left.push(block.clone());
-        }
-    }
-    if !seen_rule {
-        warn!("[2colum] manca il separatore '---' tra le due colonne: callout lasciato com'è");
-        return None;
-    }
-
-    let mut blocks = vec![raw_block("\\begin{ubtwocol}")];
-    blocks.extend(safe_images(left));
-    blocks.push(raw_block("\\ubtwocolsplit"));
-    blocks.extend(safe_images(right));
-    blocks.push(raw_block("\\end{ubtwocol}"));
-    Some(blocks)
-}
-
-// ============================================================
-//  Blocchi di codice
-// ============================================================
 
 #[cfg(test)]
 mod tests {
