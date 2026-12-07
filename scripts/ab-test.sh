@@ -17,6 +17,8 @@ FAIL=0
 
 ok()   { echo "  ok   $*"; }
 bad()  { echo "  FAIL $*"; FAIL=1; }
+# ultime righe di un log di compilazione, così l'errore si legge anche nell'output del job CI
+tailog() { echo "  --- ultime righe di $1:"; tail -n 25 "$1" 2>/dev/null | sed "s/^/      /"; }
 need() { command -v "$1" >/dev/null || { echo "manca $1"; exit 2; }; }
 for t in pandoc lualatex mmdc pdfinfo pdftotext pdftoppm python3; do need $t; done
 [ -x "$O2L" ] || (cd "$REPO" && cargo build --release -q) || exit 2
@@ -44,8 +46,8 @@ chmod +x "$W/B/build/node_modules/.bin/mmdc"
 
 echo "== 1. Stesso risultato dell'originale"
 for f in "${FORMATS[@]}"; do
-  (cd "$W/A" && rm -rf pdf && timeout 600 bash build/build.sh "$f" >"$W/A-$f.log" 2>&1) || { bad "originale $f non compila (vedi $W/A-$f.log)"; continue; }
-  (cd "$W/B" && rm -rf pdf .o2l-cache && timeout 600 "$O2L" build "$f" >"$W/B-$f.log" 2>&1) || { bad "porting $f non compila (vedi $W/B-$f.log)"; continue; }
+  (cd "$W/A" && rm -rf pdf && timeout 600 bash build/build.sh "$f" >"$W/A-$f.log" 2>&1) || { bad "originale $f non compila (vedi $W/A-$f.log)"; tailog "$W/A-$f.log"; continue; }
+  (cd "$W/B" && rm -rf pdf .o2l-cache && timeout 600 "$O2L" build "$f" >"$W/B-$f.log" 2>&1) || { bad "porting $f non compila (vedi $W/B-$f.log)"; tailog "$W/B-$f.log"; continue; }
   if python3 "$REPO/scripts/pdfcmp.py" "$W/A/pdf/main-$f.pdf" "$W/B/pdf/main-$f.pdf" 50 >"$W/cmp-$f.txt"; then
     ok "$f identico ($(head -1 "$W/cmp-$f.txt"))"
   else
