@@ -8,7 +8,7 @@ Gli script `bash` e il filtro `Lua` sono sostituiti da un unico eseguibile, `o2l
 
 | Originale | Rust |
 |---|---|
-| `build/build.sh` | `o2l build` (`src/build.rs`) |
+| `build/build.sh` | `o2l build` (`src/build/`) |
 | `build/md-to-tex.sh` (+ `sed`/`perl`) | `o2l md-to-tex` (`src/convert.rs`, regex native) |
 | `build/obsidian_to_latex.lua` | `o2l filter` / `src/filter/` (filtro sull'AST JSON di Pandoc) |
 | `build/convert_webp_to_png.sh` (ffmpeg) | `o2l convert-images` (`src/images.rs`, senza ffmpeg) |
