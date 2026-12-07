@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::{langs, raw_block, trim_trailing_newlines};
+use super::aside::trim_trailing_newlines;
+use super::{langs, raw_block};
 use crate::text::{escape_latex, node_type, stringify, trim_ws};
 
 /// Mappature personalizzate dai metadati YAML (`lstlanguages: {fence: linguaggio}`).
