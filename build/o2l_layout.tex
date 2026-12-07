@@ -24,20 +24,35 @@
 %%  Due colonne della stessa larghezza (callout Obsidian [!2colum])
 %%  Il filtro emette:
 %%    \begin{ubtwocol} sinistra \ubtwocolsplit destra \end{ubtwocol}
-%%  Le colonne sono due minipage allineate in alto: ciascuna deve stare in una
-%%  pagina. Le immagini usano \ubcolimg (la figure non e' ammessa in un minipage).
+%%  Le colonne sono un ambiente multicols: il contenuto puo' continuare alla
+%%  pagina successiva (anche la colonna sinistra da sola), come il testo normale.
+%%  Le immagini usano \ubcolimg (la figure non e' ammessa in una colonna).
 %% ------------------------------------------------------------
+\RequirePackage{multicol}
 \newlength\ub@col@w
+\newenvironment{ubtwocol}{%
+  \par\vspace{0.4em}%
+  \begin{multicols}{2}%
+  \setlength\columnsep{0.03\linewidth}\setlength\columnseprule{0pt}%
+  \setlength\parskip{0.35em}\setlength\parindent{0pt}%
+}{%
+  \end{multicols}\par\vspace{0.8em}%
+}
+\newcommand\ubtwocolsplit{\columnbreak}
+
+%% Variante non spezzabile (ubtwocolfix): due minipage. Il filtro la usa solo
+%% quando una colonna contiene una tabella, che in multicols non e' ammessa
+%% (longtable/xltabular). Una colonna resta quindi su una sola pagina.
 \newcommand\ub@colbegin{%
   \minipage[t]{0.485\linewidth}\vspace{0pt}%
   \setlength\parskip{0.35em}\setlength\parindent{0pt}}
-\newenvironment{ubtwocol}{%
+\newenvironment{ubtwocolfix}{%
   \par\Needspace{8\baselineskip}\vspace{0.4em}\noindent
   \ub@colbegin
 }{%
   \endminipage\par\vspace{0.8em}%
 }
-\newcommand\ubtwocolsplit{\endminipage\hfill\ub@colbegin}
+\newcommand\ubtwocolfixsplit{\endminipage\hfill\ub@colbegin}
 
 %% Immagine dentro una colonna o un riquadro: \ubcolimg[<larghezza>]{<file>}
 %% (centrata; mai piu' larga della riga ne' piu' alta di 0.45\textheight)

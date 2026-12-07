@@ -55,12 +55,30 @@ pub(super) fn two_columns(node: &Value) -> Option<Vec<Value>> {
         return None;
     }
 
-    let mut blocks = vec![raw_block("\\begin{ubtwocol}")];
+    // le tabelle non sono ammesse in multicols: con una tabella si usa la variante
+    // non spezzabile, che le accetta
+    let (env, split) = if left.iter().chain(&right).any(has_table) {
+        ("ubtwocolfix", "ubtwocolfixsplit")
+    } else {
+        ("ubtwocol", "ubtwocolsplit")
+    };
+    let mut blocks = vec![raw_block(format!("\\begin{{{env}}}"))];
     blocks.extend(safe_images(left));
-    blocks.push(raw_block("\\ubtwocolsplit"));
+    blocks.push(raw_block(format!("\\{split}")));
     blocks.extend(safe_images(right));
-    blocks.push(raw_block("\\end{ubtwocol}"));
+    blocks.push(raw_block(format!("\\end{{{env}}}")));
     Some(blocks)
+}
+
+/// `true` se in `v` (a qualsiasi profondità) c'è una tabella Pandoc.
+fn has_table(v: &Value) -> bool {
+    match v {
+        Value::Object(map) => {
+            map.get("t").and_then(Value::as_str) == Some("Table") || map.values().any(has_table)
+        }
+        Value::Array(items) => items.iter().any(has_table),
+        _ => false,
+    }
 }
 
 // ============================================================
