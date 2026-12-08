@@ -58,7 +58,7 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     let manifest_path = Manifest::path(cfg);
     let mut manifest = Manifest::load(&manifest_path);
 
-    let converter = Converter::new(&cfg.build_dir, opts.timeout)?;
+    let converter = Converter::new(&cfg.assets_dir, opts.timeout)?;
     let mut convert_opts = opts.convert.clone();
     convert_opts.force |= opts.force;
     let converted =

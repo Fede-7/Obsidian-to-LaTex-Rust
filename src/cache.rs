@@ -234,7 +234,7 @@ fn add_tree(
 }
 
 /// Impronta di tutto ciò che influenza il PDF di un formato: file LaTeX, classe
-/// e pacchetti in `build/`, capitoli generati, immagini, font, copertina,
+/// e pacchetti in `src/latex/`, capitoli generati, immagini, font, copertina,
 /// opzioni di carta e percorsi configurati.
 ///
 /// Conta il **contenuto** dei file: un `touch`, una copia o un `git checkout`
@@ -257,7 +257,7 @@ pub fn latex_fingerprint(
         main,
         &cfg.fonts_dir.to_string_lossy(),
         &cfg.images_dir.to_string_lossy(),
-        &cfg.sources_dir.to_string_lossy(),
+        &cfg.cover_dir.to_string_lossy(),
     ] {
         hasher.update(part.as_bytes());
         hasher.update([0u8]);
@@ -271,10 +271,10 @@ pub fn latex_fingerprint(
         memo,
         &mut seen,
     );
-    add_tree(&mut hasher, &cfg.build_dir, false, None, memo, &mut seen);
+    add_tree(&mut hasher, &cfg.assets_dir, false, None, memo, &mut seen);
     add_tree(&mut hasher, &cfg.chapters_dir, false, None, memo, &mut seen);
     add_tree(&mut hasher, &cfg.images_dir, true, None, memo, &mut seen);
-    add_tree(&mut hasher, &cfg.sources_dir, true, None, memo, &mut seen);
+    add_tree(&mut hasher, &cfg.cover_dir, true, None, memo, &mut seen);
     add_tree(&mut hasher, &cfg.fonts_dir, true, None, memo, &mut seen);
     memo.retain(|key, _| seen.contains(key));
     hex(&hasher.finalize())
@@ -333,7 +333,13 @@ mod tests {
     fn project() -> (tempfile::TempDir, Config) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        for sub in ["build", "chapters", "Images", "fonts", "sources"] {
+        for sub in [
+            "src/latex",
+            "chapters",
+            "media/images",
+            "src/fonts",
+            "media/cover",
+        ] {
             fs::create_dir_all(root.join(sub)).unwrap();
         }
         fs::write(root.join("main.tex"), "x").unwrap();
@@ -371,7 +377,7 @@ mod tests {
         assert_ne!(base, changed, "capitolo modificato");
 
         // nuova immagine
-        fs::write(root.join("Images/i.png"), "p").unwrap();
+        fs::write(root.join("media/images/i.png"), "p").unwrap();
         let with_image = fp("A4", "a4paper");
         assert_ne!(changed, with_image, "immagine aggiunta");
 
@@ -384,11 +390,11 @@ mod tests {
     fn touching_a_file_without_changing_its_content_keeps_the_fingerprint() {
         let (dir, cfg) = project();
         let root = dir.path();
-        fs::write(root.join("Images/i.png"), "contenuto").unwrap();
+        fs::write(root.join("media/images/i.png"), "contenuto").unwrap();
         let mut memo = Memo::new();
 
         let before = latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
-        for file in ["Images/i.png", "chapters/a.tex", "main.tex"] {
+        for file in ["media/images/i.png", "chapters/a.tex", "main.tex"] {
             set_mtime(&root.join(file), 3600); // stesso contenuto, data diversa
         }
         assert_eq!(
@@ -397,8 +403,8 @@ mod tests {
         );
 
         // ...e un cambio di contenuto con la stessa dimensione si nota comunque
-        fs::write(root.join("Images/i.png"), "CONTENUTO").unwrap();
-        set_mtime(&root.join("Images/i.png"), 7200);
+        fs::write(root.join("media/images/i.png"), "CONTENUTO").unwrap();
+        set_mtime(&root.join("media/images/i.png"), 7200);
         assert_ne!(
             before,
             latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo)
@@ -409,11 +415,14 @@ mod tests {
     fn memo_is_reused_for_old_unchanged_files_and_pruned() {
         let (dir, cfg) = project();
         let root = dir.path();
-        fs::write(root.join("Images/i.png"), "p").unwrap();
-        set_mtime(&root.join("Images/i.png"), 3600);
+        fs::write(root.join("media/images/i.png"), "p").unwrap();
+        set_mtime(&root.join("media/images/i.png"), 3600);
         let mut memo = Memo::new();
         latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
-        let key = root.join("Images/i.png").to_string_lossy().into_owned();
+        let key = root
+            .join("media/images/i.png")
+            .to_string_lossy()
+            .into_owned();
         assert_eq!(memo[&key].size, 1);
 
         // finto hash memorizzato: se dimensione e data coincidono viene riusato, non ricalcolato
@@ -422,12 +431,12 @@ mod tests {
         assert_eq!(memo[&key].sha, "memorizzato");
 
         // un file appena modificato non si fida del memo (granularità delle date)
-        fs::write(root.join("Images/i.png"), "q").unwrap();
+        fs::write(root.join("media/images/i.png"), "q").unwrap();
         latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         assert_ne!(memo[&key].sha, "memorizzato");
 
         // file eliminato: la voce sparisce
-        fs::remove_file(root.join("Images/i.png")).unwrap();
+        fs::remove_file(root.join("media/images/i.png")).unwrap();
         latex_fingerprint(&cfg, "A4", "a4paper", &cfg.main_tex, &mut memo);
         assert!(!memo.contains_key(&key));
     }

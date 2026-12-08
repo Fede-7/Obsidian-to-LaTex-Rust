@@ -46,7 +46,7 @@ macro_rules! need_pandoc {
 }
 
 fn converter() -> Converter {
-    Converter::new(&manifest_dir().join("build"), Duration::from_secs(120)).unwrap()
+    Converter::new(&manifest_dir().join("src/latex"), Duration::from_secs(120)).unwrap()
 }
 
 fn golden(name: &str) {
@@ -276,7 +276,7 @@ fn directory_conversion_follows_symlinks_and_sorts() {
     need_pandoc!();
     let tmp = tempfile::tempdir().unwrap();
     let vault = tmp.path().join("vault");
-    let links = tmp.path().join("chapters_md");
+    let links = tmp.path().join(".o2l-cache/md");
     let out = tmp.path().join("chapters");
     fs::create_dir_all(&vault).unwrap();
     fs::create_dir_all(&links).unwrap();
@@ -345,7 +345,7 @@ fn build_rejects_unknown_format_before_doing_anything() {
         "{}",
         stderr(&out)
     );
-    assert!(!tmp.path().join("chapters_md").exists());
+    assert!(!tmp.path().join(".o2l-cache/md").exists());
 }
 
 #[test]
@@ -369,10 +369,11 @@ fn bad_usage_exits_with_2() {
 fn check_sync_reports_drift_and_can_record() {
     let up = tempfile::tempdir().unwrap();
     let me = tempfile::tempdir().unwrap();
-    for root in [up.path(), me.path()] {
-        fs::create_dir_all(root.join("build")).unwrap();
-        fs::write(root.join("build/unina_doc_class.cls"), "cls").unwrap();
-    }
+    // l'originale usa build/, il progetto o2l usa src/latex/
+    fs::create_dir_all(up.path().join("build")).unwrap();
+    fs::write(up.path().join("build/unina_doc_class.cls"), "cls").unwrap();
+    fs::create_dir_all(me.path().join("src/latex")).unwrap();
+    fs::write(me.path().join("src/latex/unina_doc_class.cls"), "cls").unwrap();
     let up_s = up.path().to_str().unwrap();
 
     assert_eq!(
@@ -422,7 +423,7 @@ mod build {
             let root = tmp.path();
             fs::create_dir_all(root.join("vault")).unwrap();
             fs::create_dir_all(root.join("shim")).unwrap();
-            fs::create_dir_all(root.join("build/node_modules/.bin")).unwrap();
+            fs::create_dir_all(root.join("src/latex/node_modules/.bin")).unwrap();
             fs::write(root.join(".env"), "OBSIDIAN_NOTES_DIR=\"vault\"\n").unwrap();
             fs::write(
                 root.join("main.tex"),
@@ -432,7 +433,7 @@ mod build {
             for (name, body) in notes {
                 fs::write(root.join("vault").join(name), body).unwrap();
             }
-            script(&root.join("build/node_modules/.bin/mmdc"), "exit 0");
+            script(&root.join("src/latex/node_modules/.bin/mmdc"), "exit 0");
             // finto lualatex: registra le chiamate e produce pdf/aux/toc identici a ogni passata
             script(
                 &root.join("shim/lualatex"),
@@ -528,7 +529,7 @@ mod build {
         assert!(p.o2l(&["build", "A4"]).status.success());
         assert!(!p.root().join("chapters/B.tex").exists());
         assert!(
-            !p.root().join("chapters_md/B.md").exists(),
+            !p.root().join(".o2l-cache/md/B.md").exists(),
             "collegamento rotto rimosso"
         );
     }

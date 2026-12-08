@@ -20,21 +20,22 @@ pdf/
 main.listing
 main.pdf
 main-pass1.*
-sources/uni_logo.pdf
 
-# Dipendenze Node e file temporanei di Mermaid
-build/node_modules/
-build/mermaid/
-node_modules/
+# Dipendenze Node
 
-# Link simbolici alle note Obsidian (puntano a percorsi locali)
-chapters_md/
-
-# Cartelle temp
+# Cartelle generate da o2l (.o2l-cache/ è già sotto, con md/ e mermaid/)
 chapters/
-Images/
-!Obsidian-folder-example/Images/
-mermaid/
+
+# Immagini personali: si ignorano tutte, tranne i segnaposto dell'esempio
+media/images/*
+!media/images/logo.png
+!media/images/aside.png
+
+# Logo reale della copertina: non va nel repository
+media/cover/uni_logo.pdf
+
+# Dipendenze Node (mermaid-cli, installato da o2l in src/latex/)
+src/latex/node_modules/
 
 # Sistema
 .DS_Store

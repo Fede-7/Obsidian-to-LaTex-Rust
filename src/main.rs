@@ -339,7 +339,7 @@ fn md_to_tex(
     output: Option<PathBuf>,
     args: &ConvertArgs,
 ) -> Result<()> {
-    let converter = Converter::new(&cfg.build_dir, Duration::from_secs(args.timeout))?;
+    let converter = Converter::new(&cfg.assets_dir, Duration::from_secs(args.timeout))?;
     let input = input.unwrap_or_else(|| cfg.md_dir.clone());
 
     if input.is_dir() {

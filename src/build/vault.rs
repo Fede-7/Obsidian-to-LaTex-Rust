@@ -1,4 +1,4 @@
-//! Collegamenti alle note Obsidian in `chapters_md/`.
+//! Collegamenti alle note Obsidian in `.o2l-cache/md/` (`MD_SOURCE_DIR`).
 
 use std::{
     collections::BTreeSet,

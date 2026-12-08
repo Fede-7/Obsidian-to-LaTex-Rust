@@ -28,21 +28,24 @@ rm -rf "$W/A" "$W/B" "$W/vault"; mkdir -p "$W/A" "$W/B" "$W/vault"
 cp "$REPO/Obsidian-folder-example/Example.md" "$W/vault/"
 cp -r "$ORIG/." "$W/A/"; rm -rf "$W/A/.git"
 (cd "$REPO" && git ls-files | tar cf - -T -) | tar xf - -C "$W/B"
-cp -rn "$W/A/fonts" "$W/A/sources" "$W/B/" 2>/dev/null
+cp -rn "$W/A/fonts/." "$W/B/src/fonts/" 2>/dev/null
+cp -rn "$W/A/sources/." "$W/B/media/cover/" 2>/dev/null
 # l'originale compila solo A4 e Screen: nella copia si abilitano anche gli altri due, se richiesti
 sed -i "s|    # B5J)        printf|    B5J)        printf|" "$W/A/build/build.sh"
 grep -q "Print2Up)" "$W/A/build/build.sh" || \
   sed -i "s|    B5J)        printf 'paperwidth=182mm,paperheight=257mm' ;;|&\n    Print2Up)   printf 'a5paper' ;;|" "$W/A/build/build.sh"
+# A usa il layout originale (build/, Images/); B il layout nuovo (src/latex, media/images)
 for d in A B; do
-  mkdir -p "$W/$d/build/node_modules/.bin" "$W/$d/Images"
+  if [ "$d" = A ]; then ASSETS=build; IMG=Images; else ASSETS=src/latex; IMG=media/images; fi
+  mkdir -p "$W/$d/$ASSETS/node_modules/.bin" "$W/$d/$IMG"
   printf 'OBSIDIAN_NOTES_DIR="%s"\n' "$W/vault" > "$W/$d/.env"
-  python3 "$REPO/scripts/mkpng.py" "$W/$d/Images/aside.png" "$W/$d/Images/logo.png"
+  python3 "$REPO/scripts/mkpng.py" "$W/$d/$IMG/aside.png" "$W/$d/$IMG/logo.png"
 done
 ln -sf "$(command -v mmdc)" "$W/A/build/node_modules/.bin/mmdc"
 # mmdc di B: conta le chiamate, per verificare la cache dei diagrammi
 CALLS="$W/mmdc-calls.txt"; : > "$CALLS"
-printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$CALLS" "$(command -v mmdc)" > "$W/B/build/node_modules/.bin/mmdc"
-chmod +x "$W/B/build/node_modules/.bin/mmdc"
+printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$CALLS" "$(command -v mmdc)" > "$W/B/src/latex/node_modules/.bin/mmdc"
+chmod +x "$W/B/src/latex/node_modules/.bin/mmdc"
 
 echo "== 1. Stesso risultato dell'originale"
 for f in "${FORMATS[@]}"; do
@@ -57,26 +60,26 @@ done
 
 F=${FORMATS[0]}
 echo "== 2. Build incrementale ($F)"
-rm -rf "$W/B/pdf" "$W/B/.o2l-cache" "$W/B/mermaid" "$W/B/chapters"; : > "$CALLS"
+rm -rf "$W/B/pdf" "$W/B/.o2l-cache" "$W/B/chapters"; : > "$CALLS"
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i1.log" 2>&1) || bad "prima build"
 N1=$(wc -l < "$CALLS")
 DIAGRAMS=$(grep -c '^```mermaid' "$W/vault/Example.md" || true)
 [ "$N1" -eq "$DIAGRAMS" ] && ok "mmdc chiamato $N1 volte (uno per diagramma)" || bad "mmdc chiamato $N1 volte, diagrammi $DIAGRAMS"
-PDFS=$(ls "$W"/B/mermaid/"$F"/*.pdf 2>/dev/null | wc -l)
+PDFS=$(ls "$W"/B/.o2l-cache/mermaid/"$F"/*.pdf 2>/dev/null | wc -l)
 [ "$PDFS" -eq "$DIAGRAMS" ] && ok "PDF dei diagrammi conservati ($PDFS)" || bad "PDF dei diagrammi: $PDFS invece di $DIAGRAMS"
 
 touch "$W/vault/Example.md"
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i2.log" 2>&1)
 grep -q "invariato" "$W/B-i2.log" && ok "nessuna modifica: PDF non ricompilato" || bad "ricompilato senza modifiche"
 
-touch "$W/B/Images/aside.png" "$W/B/main.tex"
+touch "$W/B/media/images/aside.png" "$W/B/main.tex"
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i2b.log" 2>&1)
 grep -q "invariato" "$W/B-i2b.log" && ok "touch di immagine e main.tex (stesso contenuto): PDF non ricompilato" || bad "ricompilato per un semplice touch"
 
-echo "x" >> "$W/B/Images/aside.png"   # un byte in più: l'immagine è cambiata davvero
+echo "x" >> "$W/B/media/images/aside.png"   # un byte in più: l'immagine è cambiata davvero
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i2c.log" 2>&1)
 grep -q "invariato" "$W/B-i2c.log" && bad "immagine modificata ma PDF non ricompilato" || ok "immagine modificata: PDF ricompilato"
-python3 "$REPO/scripts/mkpng.py" "$W/B/Images/aside.png"
+python3 "$REPO/scripts/mkpng.py" "$W/B/media/images/aside.png"
 
 # una nota nuova non cambia i diagrammi esistenti: nessuna nuova chiamata a mmdc
 printf '# Seconda\n\ntesto\n' > "$W/vault/Seconda.md"
@@ -86,7 +89,7 @@ printf '# Seconda\n\ntesto\n' > "$W/vault/Seconda.md"
 sed -i 's/\[Do Something\]/[Do Something Else]/' "$W/vault/Example.md"
 (cd "$W/B" && "$O2L" build "$F" >"$W/B-i4.log" 2>&1) || bad "build dopo modifica del diagramma"
 [ "$(wc -l < "$CALLS")" -eq $((N1 + 1)) ] && ok "diagramma modificato: una sola chiamata a mmdc" || bad "chiamate a mmdc: $(wc -l < "$CALLS") (attese $((N1 + 1)))"
-[ "$(ls "$W"/B/mermaid/"$F"/*.pdf | wc -l)" -eq "$DIAGRAMS" ] && ok "PDF vecchio rimosso" || bad "PDF dei diagrammi non coerenti"
+[ "$(ls "$W"/B/.o2l-cache/mermaid/"$F"/*.pdf | wc -l)" -eq "$DIAGRAMS" ] && ok "PDF vecchio rimosso" || bad "PDF dei diagrammi non coerenti"
 
 echo
 [ $FAIL -eq 0 ] && echo "TUTTO OK (lavoro in $W)" || echo "ALCUNI CONTROLLI FALLITI (log in $W)"

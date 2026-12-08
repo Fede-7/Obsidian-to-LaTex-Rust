@@ -14,26 +14,28 @@ use anyhow::{anyhow, Context, Result};
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Radice del progetto (cartella con `main.tex`, `fonts/`, `build/`...).
+    /// Radice del progetto (cartella con `main.tex`, `chapters/`, `media/`...).
     pub project_dir: PathBuf,
-    /// `<project_dir>/build`: classe `.cls`, `mermaid.sty`, `node_modules`.
-    pub build_dir: PathBuf,
+    /// Risorse LaTeX del progetto (`ASSETS_DIR`, default `src/latex`): classe,
+    /// template, `mermaid.sty`, `node_modules`. Non vanno modificate.
+    pub assets_dir: PathBuf,
     /// Cartella con i collegamenti simbolici alle note (`MD_SOURCE_DIR`).
     pub md_dir: PathBuf,
     /// Frammenti `.tex` generati (`CHAPTERS_DIR`).
     pub chapters_dir: PathBuf,
     /// PDF finali (`PDF_DIR`).
     pub pdf_dir: PathBuf,
-    /// Sorgenti e PDF dei diagrammi Mermaid, una sottocartella per formato (`MERMAID_DIR`).
+    /// Sorgenti e PDF dei diagrammi Mermaid generati, una sottocartella per formato
+    /// (`MERMAID_DIR`, default nascosta `.o2l-cache/mermaid`).
     pub mermaid_dir: PathBuf,
     /// Cache della build incrementale: manifest e cartelle di lavoro LaTeX (`CACHE_DIR`).
     pub cache_dir: PathBuf,
-    /// Font (`FONTS_DIR`).
+    /// Font (`FONTS_DIR`, default `src/fonts`).
     pub fonts_dir: PathBuf,
-    /// Immagini (`IMAGES_DIR`).
+    /// Immagini inserite nel markdown (`IMAGES_DIR`, default `media/images`).
     pub images_dir: PathBuf,
-    /// File della copertina (`SOURCES_DIR`).
-    pub sources_dir: PathBuf,
+    /// Logo e background della copertina (`COVER_DIR`, default `media/cover`).
+    pub cover_dir: PathBuf,
     /// File LaTeX principale (`MAIN_TEX`).
     pub main_tex: String,
     obsidian_notes: Option<String>,
@@ -79,16 +81,40 @@ impl Config {
             )
         };
 
+        // Una variabile che punta a una cartella inesistente (per esempio dopo lo
+        // spostamento dei file) ricade sul nuovo default, con un avviso.
+        let or_default = |key: &str, default: &str| -> PathBuf {
+            let p = path(key, default);
+            let fallback = resolve_path(&project_dir, default);
+            if get(key).is_some() && !p.is_dir() && fallback.is_dir() {
+                eprintln!(
+                    "avviso: {key} punta a {}, che non esiste: uso {default}",
+                    p.display()
+                );
+                return fallback;
+            }
+            p
+        };
+        // SOURCES_DIR è il nome vecchio di COVER_DIR: se COVER_DIR non è impostata e
+        // SOURCES_DIR punta a una cartella esistente, la si usa con un avviso.
+        let cover = match (get("COVER_DIR"), get("SOURCES_DIR")) {
+            (None, Some(old)) if resolve_path(&project_dir, &old).is_dir() => {
+                eprintln!("avviso: SOURCES_DIR è deprecata, usa COVER_DIR nel file .env");
+                resolve_path(&project_dir, &old)
+            }
+            _ => or_default("COVER_DIR", "media/cover"),
+        };
+
         Ok(Config {
-            build_dir: project_dir.join("build"),
-            md_dir: path("MD_SOURCE_DIR", "chapters_md"),
+            assets_dir: path("ASSETS_DIR", "src/latex"),
+            md_dir: path("MD_SOURCE_DIR", ".o2l-cache/md"),
             chapters_dir: path("CHAPTERS_DIR", "chapters"),
             pdf_dir: path("PDF_DIR", "pdf"),
-            mermaid_dir: path("MERMAID_DIR", "mermaid"),
+            mermaid_dir: path("MERMAID_DIR", ".o2l-cache/mermaid"),
             cache_dir: path("CACHE_DIR", ".o2l-cache"),
-            fonts_dir: path("FONTS_DIR", "fonts"),
-            images_dir: path("IMAGES_DIR", "Images"),
-            sources_dir: path("SOURCES_DIR", "sources"),
+            fonts_dir: path("FONTS_DIR", "src/fonts"),
+            images_dir: or_default("IMAGES_DIR", "media/images"),
+            cover_dir: cover,
             main_tex: get("MAIN_TEX").unwrap_or_else(|| "main.tex".to_string()),
             obsidian_notes: get("OBSIDIAN_NOTES_DIR"),
             project_dir,

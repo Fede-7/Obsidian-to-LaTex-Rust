@@ -1,4 +1,5 @@
 \NeedsTeXFormat{LaTeX2e}
+\providecommand\ubmmdc{src/latex/node_modules/.bin/mmdc}% sovrascritta da o2l
 \ProvidesPackage{mermaid}[2026/11/30 Mermaid diagrams via mmdc, cache per contenuto]
 
 % Versione del porting Rust: il PDF di ogni diagramma e' nominato con l'MD5 del
@@ -29,7 +30,7 @@
     \edef\mermaid@hash{\pdf@filemdfivesum{\mermaid@input}}%
     \edef\mermaid@output{\mermaid@directory/mermaid-\mermaid@hash.pdf}%
     \IfFileExists{\mermaid@output}{}{%
-      \ShellEscape{build/node_modules/.bin/mmdc -i "\mermaid@input" -o "\mermaid@output" --quiet}%
+      \ShellEscape{"\ubmmdc" -i "\mermaid@input" -o "\mermaid@output" --quiet}%
     }%
     \IfFileExists{\mermaid@output}{%
       \includegraphics[

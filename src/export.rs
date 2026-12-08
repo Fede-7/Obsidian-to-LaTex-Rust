@@ -88,7 +88,7 @@ pub fn export(
         markdown.push_str("\n\n");
     }
 
-    let resources = env::join_paths([&cfg.images_dir, &cfg.md_dir, &cfg.sources_dir])
+    let resources = env::join_paths([&cfg.images_dir, &cfg.md_dir, &cfg.cover_dir])
         .context("percorsi delle risorse non validi")?;
     let mut cmd = Command::new("pandoc");
     cmd.arg(format!("--from={MARKDOWN_FORMAT}"))

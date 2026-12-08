@@ -33,8 +33,8 @@ use crate::{
     text::escape_latex,
 };
 
-/// Template dei frammenti: usato solo se `build/md-to-tex.template` non esiste.
-const EMBEDDED_TEMPLATE: &str = include_str!("../build/md-to-tex.template");
+/// Template dei frammenti: usato solo se `src/latex/md-to-tex.template` non esiste.
+const EMBEDDED_TEMPLATE: &str = include_str!("latex/md-to-tex.template");
 
 pub(crate) const MARKDOWN_FORMAT: &str =
     "markdown+wikilinks_title_after_pipe-implicit_figures+lists_without_preceding_blankline";
@@ -300,9 +300,9 @@ pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
 }
 
 impl Converter {
-    /// Usa `<build_dir>/md-to-tex.template` se esiste, altrimenti il template incorporato.
-    pub fn new(build_dir: &Path, timeout: Duration) -> Result<Self> {
-        let file = build_dir.join("md-to-tex.template");
+    /// Usa `<assets_dir>/md-to-tex.template` se esiste, altrimenti il template incorporato.
+    pub fn new(assets_dir: &Path, timeout: Duration) -> Result<Self> {
+        let file = assets_dir.join("md-to-tex.template");
         let (template, tmp) = if file.is_file() {
             (file, None)
         } else {

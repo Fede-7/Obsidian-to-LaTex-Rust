@@ -46,7 +46,7 @@ pub(super) fn prepare_images(cfg: &Config) -> Result<()> {
     // si trova anche partendo da lì
     check_images(
         &cfg.chapters_dir,
-        &[&cfg.images_dir, &cfg.sources_dir, &cfg.project_dir],
+        &[&cfg.images_dir, &cfg.cover_dir, &cfg.project_dir],
     )
 }
 

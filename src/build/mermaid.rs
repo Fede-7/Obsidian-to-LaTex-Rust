@@ -22,15 +22,15 @@ use crate::{cache::hex, config::Config, proc};
 
 /// Installa mermaid-cli se manca e restituisce il `PATH` per i processi LaTeX.
 pub(super) fn prepare_mermaid(cfg: &Config, timeout: Duration) -> Result<OsString> {
-    let node_modules = cfg.build_dir.join("node_modules");
+    let node_modules = cfg.assets_dir.join("node_modules");
     if !node_modules.is_dir() {
         which::which("npm")
-            .map_err(|_| anyhow!("npm non trovato. Installa Node.js/npm prima di usare build/."))?;
+            .map_err(|_| anyhow!("npm non trovato. Installa Node.js/npm prima di usare le risorse LaTeX (src/latex)."))?;
         info!("Installo mermaid-cli (npm install)…");
         let mut cmd = Command::new("npm");
         cmd.arg("install")
             .arg("--prefix")
-            .arg(&cfg.build_dir)
+            .arg(&cfg.assets_dir)
             .args(["--no-audit", "--no-fund"]);
         let out = proc::run(cmd, None, Some(timeout.max(Duration::from_secs(900))))?;
         if !out.status.success() {
@@ -51,7 +51,10 @@ pub(super) fn prepare_mermaid(cfg: &Config, timeout: Duration) -> Result<OsStrin
     let path_env = env::join_paths(dirs).context("PATH non valido")?;
 
     which::which_in("mmdc", Some(&path_env), &cfg.project_dir).map_err(|_| {
-        anyhow!("mmdc non trovato nella cartella build/. Esegui npm install --prefix build.")
+        anyhow!(
+            "mmdc non trovato in {}. Esegui npm install --prefix {0}.",
+            cfg.assets_dir.display()
+        )
     })?;
     Ok(path_env)
 }

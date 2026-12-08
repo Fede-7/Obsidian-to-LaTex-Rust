@@ -26,11 +26,12 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> Str
     format!(
         "\\AtBeginDocument{{\\IfFileExists{{o2l_layout.tex}}{{\\input{{o2l_layout.tex}}}}{{}}}}\
          \\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
-         \\def\\ubsrcdir{{{sources}/}}\\def\\ubmermaiddir{{{mermaid}}}\\input{{{main}}}",
+         \\def\\ubsrcdir{{{sources}/}}\\def\\ubmermaiddir{{{mermaid}}}\\def\\ubmmdc{{{mmdc}}}\\input{{{main}}}",
         fonts = cfg.fonts_dir.display(),
         images = cfg.images_dir.display(),
-        sources = cfg.sources_dir.display(),
+        sources = cfg.cover_dir.display(),
         mermaid = mermaid_dir.display(),
+        mmdc = cfg.assets_dir.join("node_modules/.bin/mmdc").display(),
         main = main,
     )
 }
@@ -85,8 +86,8 @@ fn lualatex(
     timeout: Duration,
     fmt: &str,
 ) -> Result<()> {
-    // TEXINPUTS con la cartella build/ davanti e i percorsi di sistema in coda
-    let texinputs = env::join_paths([cfg.build_dir.as_path(), Path::new("")])?;
+    // TEXINPUTS con la cartella delle risorse LaTeX (src/latex) davanti e i percorsi di sistema in coda
+    let texinputs = env::join_paths([cfg.assets_dir.as_path(), Path::new("")])?;
     let mut cmd = Command::new("lualatex");
     cmd.current_dir(&cfg.project_dir)
         .env("TEXINPUTS", texinputs)

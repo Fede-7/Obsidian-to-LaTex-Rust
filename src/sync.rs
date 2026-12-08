@@ -1,9 +1,13 @@
 //! Controllo di allineamento con il progetto originale.
 //!
-//! Alcuni file di `build/` (classe, template, pacchetti) e `fonts/` sono copie
-//! dell'originale. `UPSTREAM.json` registra l'impronta SHA-256 di ogni copia al
-//! momento dell'ultima sincronizzazione; `o2l check-sync --upstream <dir>`
+//! Alcuni file dell'originale (classe, template, pacchetti, font, copertina) sono
+//! copiati nel progetto. `src/UPSTREAM.json` registra l'impronta SHA-256 di ogni
+//! copia al momento dell'ultima sincronizzazione; `o2l check-sync --upstream <dir>`
 //! confronta il progetto originale con queste impronte e con i file locali.
+//!
+//! Le chiavi di `UPSTREAM.json` usano i nomi dell'originale (`build/`, `fonts/`,
+//! `sources/`); nel progetto i file stanno in `src/latex/`, `src/fonts/` e
+//! `media/cover/`. Così il file resta valido anche dopo il riordino delle cartelle.
 
 use std::{
     collections::BTreeMap,
@@ -17,9 +21,10 @@ use walkdir::WalkDir;
 
 use crate::cache::{hex, sha256_hex};
 
-pub const FILE_NAME: &str = "UPSTREAM.json";
+/// Posizione di `UPSTREAM.json` nel progetto.
+pub const PATH: &str = "src/UPSTREAM.json";
 
-/// File di `build/` copiati senza modifiche dall'originale.
+/// File di `src/latex/` (`build/` nell'originale) copiati senza modifiche dall'originale.
 const BUILD_FILES: [&str; 3] = ["unina_doc_class.cls", "template.tex", "md-to-tex.template"];
 
 #[derive(Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -31,26 +36,46 @@ pub struct Upstream {
     pub files: BTreeMap<String, String>,
 }
 
-/// File tracciati nella radice di un progetto: classe/template in `build/`, `fonts/`, `sources/`.
-fn tracked(root: &Path) -> BTreeMap<String, String> {
+/// Cartelle copiate dall'originale: (nome nell'originale, cartella nel progetto).
+const LAYOUT: [(&str, &str); 3] = [
+    ("build", "src/latex"),
+    ("fonts", "src/fonts"),
+    ("sources", "media/cover"),
+];
+
+#[derive(Clone, Copy)]
+enum Side {
+    /// Il progetto originale: nomi come nell'originale.
+    Upstream,
+    /// Il progetto o2l: cartelle del nuovo layout.
+    Project,
+}
+
+/// File tracciati di un progetto (o dell'originale), con le chiavi di `UPSTREAM.json`.
+fn tracked(root: &Path, side: Side) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut add = |rel: String, path: &Path| {
+    let mut add = |key: String, path: &Path| {
         if let Ok(data) = fs::read(path) {
-            out.insert(rel, hex(&sha256_digest(&data)));
+            out.insert(key, hex(&sha256_digest(&data)));
         }
     };
+    let dir_of = |from: &str, to: &str| match side {
+        Side::Upstream => root.join(from),
+        Side::Project => root.join(to),
+    };
     for name in BUILD_FILES {
-        add(format!("build/{name}"), &root.join("build").join(name));
+        add(
+            format!("build/{name}"),
+            &dir_of("build", "src/latex").join(name),
+        );
     }
-    for dir in ["fonts", "sources"] {
-        for entry in WalkDir::new(root.join(dir))
-            .sort_by_file_name()
-            .into_iter()
-            .flatten()
-        {
+    for (from, to) in LAYOUT.iter().skip(1) {
+        let dir = dir_of(from, to);
+        for entry in WalkDir::new(&dir).sort_by_file_name().into_iter().flatten() {
             if entry.file_type().is_file() {
-                let rel = entry.path().strip_prefix(root).unwrap_or(entry.path());
-                add(rel.to_string_lossy().replace('\\', "/"), entry.path());
+                let rel = entry.path().strip_prefix(&dir).unwrap_or(entry.path());
+                let key = format!("{from}/{}", rel.to_string_lossy().replace('\\', "/"));
+                add(key, entry.path());
             }
         }
     }
@@ -93,8 +118,8 @@ pub fn check(project: &Path, upstream_dir: &Path) -> Result<SyncReport> {
             upstream_dir.display()
         );
     }
-    let theirs = tracked(upstream_dir);
-    let ours = tracked(project);
+    let theirs = tracked(upstream_dir, Side::Upstream);
+    let ours = tracked(project, Side::Project);
     let recorded = load(project)?;
 
     let mut report = SyncReport::default();
@@ -120,7 +145,7 @@ pub fn check(project: &Path, upstream_dir: &Path) -> Result<SyncReport> {
 }
 
 pub fn load(project: &Path) -> Result<Option<Upstream>> {
-    let path = project.join(FILE_NAME);
+    let path = project.join(PATH);
     if !path.is_file() {
         return Ok(None);
     }
@@ -134,9 +159,9 @@ pub fn load(project: &Path) -> Result<Option<Upstream>> {
 pub fn record(project: &Path, upstream_dir: &Path, commit: &str) -> Result<PathBuf> {
     let up = Upstream {
         commit: commit.to_string(),
-        files: tracked(upstream_dir),
+        files: tracked(upstream_dir, Side::Upstream),
     };
-    let path = project.join(FILE_NAME);
+    let path = project.join(PATH);
     fs::write(&path, serde_json::to_vec_pretty(&up)?)?;
     Ok(path)
 }
@@ -151,18 +176,27 @@ pub fn digest(files: &BTreeMap<String, String>) -> String {
 mod tests {
     use super::*;
 
-    fn project(root: &Path, cls: &str, font: &str) {
+    /// Layout dell'originale (`build/`, `fonts/`).
+    fn upstream(root: &Path, cls: &str, font: &str) {
         fs::create_dir_all(root.join("build")).unwrap();
         fs::create_dir_all(root.join("fonts")).unwrap();
         fs::write(root.join("build/unina_doc_class.cls"), cls).unwrap();
         fs::write(root.join("fonts/F.ttf"), font).unwrap();
     }
 
+    /// Layout del progetto o2l (`src/latex`, `src/fonts`).
+    fn project(root: &Path, cls: &str, font: &str) {
+        fs::create_dir_all(root.join("src/latex")).unwrap();
+        fs::create_dir_all(root.join("src/fonts")).unwrap();
+        fs::write(root.join("src/latex/unina_doc_class.cls"), cls).unwrap();
+        fs::write(root.join("src/fonts/F.ttf"), font).unwrap();
+    }
+
     #[test]
     fn detects_alignment_and_drift() {
         let up = tempfile::tempdir().unwrap();
         let me = tempfile::tempdir().unwrap();
-        project(up.path(), "cls1", "font");
+        upstream(up.path(), "cls1", "font");
         project(me.path(), "cls1", "font");
         record(me.path(), up.path(), "abc").unwrap();
         assert!(check(me.path(), up.path()).unwrap().is_clean());
@@ -176,7 +210,7 @@ mod tests {
         // copiata: restano solo le impronte da aggiornare
         fs::copy(
             up.path().join("build/unina_doc_class.cls"),
-            me.path().join("build/unina_doc_class.cls"),
+            me.path().join("src/latex/unina_doc_class.cls"),
         )
         .unwrap();
         let r = check(me.path(), up.path()).unwrap();
@@ -186,7 +220,7 @@ mod tests {
 
         // file mancante / in più
         fs::write(up.path().join("fonts/G.ttf"), "g").unwrap();
-        fs::write(me.path().join("fonts/H.ttf"), "h").unwrap();
+        fs::write(me.path().join("src/fonts/H.ttf"), "h").unwrap();
         let r = check(me.path(), up.path()).unwrap();
         assert_eq!(r.missing, ["fonts/G.ttf"]);
         assert_eq!(r.extra, ["fonts/H.ttf"]);

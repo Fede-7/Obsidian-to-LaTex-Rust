@@ -13,7 +13,7 @@ Gli script `bash` e il filtro `Lua` sono sostituiti da un unico eseguibile, `o2l
 | `build/obsidian_to_latex.lua` | `o2l filter` / `src/filter/` (filtro sull'AST JSON di Pandoc) |
 | `build/convert_webp_to_png.sh` (ffmpeg) | `o2l convert-images` (`src/images.rs`, senza ffmpeg) |
 
-**Resta invariato** (non è codice portabile): la classe `unina_doc_class.cls`, `mermaid.sty`, i template, i font e `main.tex`. Restano anche gli strumenti esterni: Pandoc, LuaLaTeX e `mermaid-cli` (Node.js).
+**Resta invariato** (non è codice portabile): la classe `unina_doc_class.cls`, `mermaid.sty`, i template (in `src/latex/`), i font (`src/fonts/`) e `main.tex`. Restano anche gli strumenti esterni: Pandoc, LuaLaTeX e `mermaid-cli` (Node.js).
 
 Non servono più `bash`, `perl`, `sed`, `find`, `realpath`, `file`, `ffmpeg`: il porting funziona quindi anche su macOS e Windows senza WSL.
 
@@ -22,7 +22,29 @@ Non servono più `bash`, `perl`, `sed`, `find`, `realpath`, `file`, `ffmpeg`: il
 - Rust (edition 2021) per compilare
 - **Pandoc ≥ 3.8** (serve l'opzione `--syntax-highlighting`) con `wikilinks_title_after_pipe`
 - TeX Live / MacTeX con `lualatex` e i pacchetti completi
-- Node.js ≥ 22.13 e npm (per `@mermaid-js/mermaid-cli`, installato in `build/` alla prima build)
+- Node.js ≥ 22.13 e npm (per `@mermaid-js/mermaid-cli`, installato in `src/latex/` alla prima build)
+
+## Struttura delle cartelle
+
+```
+.
+├── .env                    configurazione (da .env_example)
+├── main.tex                indice dei capitoli: lo modifichi tu
+├── chapters/               capitoli in .tex generati da o2l (non modificare)
+├── pdf/                    PDF finali
+├── media/
+│   ├── cover/              logo e background della copertina (uni_logo.pdf)
+│   └── images/             immagini citate nelle note (![[logo.png]])
+├── .o2l-cache/             cartella nascosta: cache, collegamenti alle note,
+│                           sorgenti e PDF dei diagrammi Mermaid generati
+├── src/                    codice Rust (src/*.rs) e risorse LaTeX
+│   ├── latex/              classe, template, mermaid.sty, o2l_layout.tex
+│   ├── fonts/              font
+│   └── UPSTREAM.json       impronte della copia dall'originale
+├── tests/  scripts/  .github/
+```
+
+Da modificare: le note (la vault indicata da `OBSIDIAN_NOTES_DIR`), `main.tex`, `media/`. Il resto è di o2l. Le variabili vecchie (`IMAGES_DIR`, `SOURCES_DIR`) funzionano finché puntano a una cartella esistente, altrimenti si usa il nuovo default con un avviso.
 
 ## Prova rapida
 
@@ -35,7 +57,7 @@ export PATH="$PWD/target/release:$PATH"
 o2l build A4                     # crea pdf/main-A4.pdf
 ```
 
-Per usare le tue note: in `.env` imposta `OBSIDIAN_NOTES_DIR` (la vault) e `IMAGES_DIR` (le immagini citate), e metti il logo della copertina in `sources/uni_logo.pdf` (se manca la copertina esce senza logo, con un avviso). Le immagini dell'esempio sono segnaposto (`Obsidian-folder-example/Images/`). La prima build installa da sola `mermaid-cli` in `build/` (serve rete e Node.js). Se manca un'immagine citata dalle note, la build si ferma subito e le elenca.
+Per usare le tue note: in `.env` imposta `OBSIDIAN_NOTES_DIR` (la vault) e `IMAGES_DIR` (le immagini citate), e metti il logo della copertina in `media/cover/uni_logo.pdf` (se manca la copertina esce senza logo, con un avviso). Le immagini dell'esempio sono segnaposto (`media/images/`). La prima build installa da sola `mermaid-cli` in `src/latex/` (serve rete e Node.js). Se manca un'immagine citata dalle note, la build si ferma subito e le elenca.
 
 ## Uso
 
@@ -60,7 +82,7 @@ o2l check-sync --upstream ../Obsidian-to-LaTex   # allineamento con l'originale
 
 `-C <DIR>` indica un'altra radice del progetto (default: cartella corrente). I PDF finiscono in `pdf/main-<formato>.pdf`, e `main.pdf` è il primo formato richiesto.
 
-La configurazione (`.env`) è identica all'originale più `CACHE_DIR` (default `.o2l-cache`): vedi `.env_example`. I path relativi sono riferiti alla radice del progetto.
+La configurazione (`.env`) è quella dell'originale, con i nuovi default (`IMAGES_DIR=media/images`, `COVER_DIR=media/cover`, `FONTS_DIR=src/fonts`, `ASSETS_DIR=src/latex`) e `CACHE_DIR` (default `.o2l-cache`): vedi `.env_example`. I path relativi sono riferiti alla radice del progetto.
 
 ### Opzioni di `build` e `md-to-tex`
 
@@ -121,15 +143,15 @@ Le colonne non si spezzano tra due pagine (sono minipage): LaTeX le sposta inter
 
 **Aside solo testo** `> [!aside] 40%`: un riquadro stretto con bordo leggero (come le citazioni), con larghezza in percentuale (10–70%) o in px; senza dimensione il 55% della riga. Con `---` seguito da immagine o Mermaid resta l'aside con figura laterale di prima.
 
-Il LaTeX di queste estensioni è in `build/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
+Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
 
 ## Allineamento con l'originale
 
-`UPSTREAM.json` registra l'impronta di classe, template e font copiati dall'originale. Dopo aver aggiornato l'originale:
+`src/UPSTREAM.json` registra l'impronta di classe, template, font e copertina copiati dall'originale. Le chiavi usano i nomi dell'originale (`build/`, `fonts/`, `sources/`), mentre nel progetto i file stanno in `src/latex/`, `src/fonts/` e `media/cover/`. Dopo aver aggiornato l'originale:
 
 ```bash
 o2l check-sync --upstream ../Obsidian-to-LaTex          # elenca differenze (exit 1 se non allineato)
-cp ../Obsidian-to-LaTex/build/unina_doc_class.cls build/ # ...e gli altri file segnalati
+cp ../Obsidian-to-LaTex/build/unina_doc_class.cls src/latex/ # ...e gli altri file segnalati
 o2l check-sync --upstream ../Obsidian-to-LaTex --update --commit <sha>
 ```
 
