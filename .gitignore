@@ -33,6 +33,7 @@ chapters_md/
 # Cartelle temp
 chapters/
 Images/
+!Obsidian-folder-example/Images/
 mermaid/
 
 # Sistema

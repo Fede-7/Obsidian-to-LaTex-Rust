@@ -24,16 +24,32 @@ Non servono più `bash`, `perl`, `sed`, `find`, `realpath`, `file`, `ffmpeg`: il
 - TeX Live / MacTeX con `lualatex` e i pacchetti completi
 - Node.js ≥ 22.13 e npm (per `@mermaid-js/mermaid-cli`, installato in `build/` alla prima build)
 
+## Prova rapida
+
+Con gli strumenti dei requisiti installati, da un clone pulito:
+
+```bash
+cargo build --release
+cp .env_example .env             # il predefinito punta all'esempio incluso
+export PATH="$PWD/target/release:$PATH"
+o2l build A4                     # crea pdf/main-A4.pdf
+```
+
+Per usare le tue note: in `.env` imposta `OBSIDIAN_NOTES_DIR` (la vault) e `IMAGES_DIR` (le immagini citate), e metti il logo della copertina in `sources/uni_logo.pdf` (se manca la copertina esce senza logo, con un avviso). Le immagini dell'esempio sono segnaposto (`Obsidian-folder-example/Images/`). La prima build installa da sola `mermaid-cli` in `build/` (serve rete e Node.js). Se manca un'immagine citata dalle note, la build si ferma subito e le elenca.
+
 ## Uso
 
 ```bash
 cargo build --release
-cp .env_example .env      # imposta OBSIDIAN_NOTES_DIR e gli altri path
+cp .env_example .env      # poi imposta OBSIDIAN_NOTES_DIR e gli altri path
 
 # dalla radice del progetto:
 o2l build                    # formati predefiniti: A4 e Screen (come l'originale)
 o2l build A4 B5J Print2Up    # formati a scelta: A4, Screen, B5J, Print2Up
 o2l build --watch            # ricompila a ogni modifica di note e file LaTeX
+o2l build --only "Nota"      # solo quelle note (o --tag esame): PDF parziale
+o2l check                    # controlla wikilink, immagini e titoli senza compilare
+o2l export epub              # EPUB (o html) dalle stesse note
 
 o2l md-to-tex                      # MD_SOURCE_DIR -> CHAPTERS_DIR (solo note cambiate)
 o2l md-to-tex nota.md nota.tex     # una sola nota

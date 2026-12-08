@@ -19,6 +19,10 @@ static INCLUDE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\\(?:includegraphics|ubcolimg)(?:\[[^\]]*\])?\{([^}]*)\}").unwrap()
 });
 
+/// `\begin{ubaside}{larghezza}{file}`: l'immagine accanto al testo di un callout `[!aside]`.
+static ASIDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\begin\{ubaside\}\{[^}]*\}\{([^}]*)\}").unwrap());
+
 /// Ambienti il cui contenuto è testo letterale: un `\includegraphics` scritto lì
 /// (es. in un blocco di codice LaTeX) non è un'immagine del documento.
 static LITERAL_ENV_RES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
@@ -60,7 +64,10 @@ fn check_images(chapters: &Path, roots: &[&Path]) -> Result<()> {
             tex = re.replace_all(&tex, "").into_owned();
         }
         let chapter = path.file_name().unwrap_or_default().to_string_lossy();
-        for cap in INCLUDE_RE.captures_iter(&tex) {
+        for cap in INCLUDE_RE
+            .captures_iter(&tex)
+            .chain(ASIDE_RE.captures_iter(&tex))
+        {
             let name = cap[1].trim();
             if name.is_empty() || name.starts_with('\\') || found(name, roots) {
                 continue;
@@ -157,5 +164,24 @@ mod tests {
         let err = check_images(&chapters, &[&images]).unwrap_err().to_string();
         assert!(err.contains("Images/logo.png"), "{err}");
         assert!(!err.contains("finta.png"), "{err}");
+    }
+
+    #[test]
+    fn aside_images_are_checked_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let chapters = dir.path().join("chapters");
+        let images = dir.path().join("Images");
+        fs::create_dir_all(&chapters).unwrap();
+        fs::create_dir_all(&images).unwrap();
+        fs::write(images.join("c.png"), "").unwrap();
+        fs::write(
+            chapters.join("05.tex"),
+            "\\begin{ubaside}{100px}{c.png}\ntesto\n\\end{ubaside}\n\\begin{ubaside}{50%}{aside.png}\n\\end{ubaside}\n",
+        )
+        .unwrap();
+
+        let err = check_images(&chapters, &[&images]).unwrap_err().to_string();
+        assert!(err.contains("aside.png (citata in 05.tex)"), "{err}");
+        assert!(!err.contains("c.png"), "{err}");
     }
 }
