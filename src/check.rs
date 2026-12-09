@@ -283,7 +283,15 @@ pub fn load_vault(vault: &Path, images: &Path) -> Result<(Vec<(String, String)>,
     }
     for root in roots {
         for entry in WalkDir::new(&root).follow_links(true).sort_by_file_name() {
-            let entry = entry.with_context(|| format!("impossibile leggere {}", root.display()))?;
+            // un collegamento rotto o una cartella illeggibile (per esempio un PDF che punta
+            // fuori dalla vault, o fuori da un container) non deve fermare il controllo
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    tracing::warn!("saltato: {e}");
+                    continue;
+                }
+            };
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -309,6 +317,18 @@ mod tests {
             notes: notes.iter().map(|s| s.to_ascii_lowercase()).collect(),
             files: files.iter().map(|s| s.to_ascii_lowercase()).collect(),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn broken_symlink_does_not_stop_vault_loading() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("A.md"), "# A").unwrap();
+        std::os::unix::fs::symlink("/percorso/che/non/esiste.pdf", dir.path().join("Doc.pdf"))
+            .unwrap();
+        let (notes, known) = load_vault(dir.path(), &dir.path().join("nessuna")).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert!(known.notes.contains("a"));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 # Variabili:
 #   O2L_IMAGE    immagine da usare (default ghcr.io/fede-7/obsidian-to-latex-rust:latest)
 #   O2L_BUILD=1  costruisce l'immagine dal Dockerfile del repository invece di scaricarla
+#   O2L_UPDATE=0 non controlla se l'immagine corrisponde alla versione del repository
 #   O2L_DOCKER   comando container (default: docker, altrimenti podman)
 #   O2L_CACHE    cartella della cache dei font TeX (default ~/.cache/o2l-docker)
 set -euo pipefail
@@ -37,7 +38,8 @@ build_image() {
     exit 1
   fi
   echo "Costruisco l'immagine $IMAGE (la prima volta richiede alcuni minuti)..." >&2
-  "$DOCKER" build -f "$REPO/docker/Dockerfile" -t "$IMAGE" "$REPO" >&2
+  "$DOCKER" build -f "$REPO/docker/Dockerfile" -t "$IMAGE" \
+    --build-arg "GIT_SHA=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo sconosciuto)" "$REPO" >&2
 }
 
 if [ "${O2L_BUILD:-0}" = 1 ]; then
@@ -45,6 +47,17 @@ if [ "${O2L_BUILD:-0}" = 1 ]; then
 elif ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "Scarico l'immagine $IMAGE..." >&2
   "$DOCKER" pull -q "$IMAGE" >/dev/null 2>&1 || build_image
+fi
+
+# L'immagine contiene il programma o2l: se il repository è stato aggiornato e l'immagine
+# no, si prova a scaricare quella nuova (senza rete si usa quella che c'è).
+if [ "${O2L_UPDATE:-1}" != 0 ] && [ "${O2L_BUILD:-0}" != 1 ]; then
+  want="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)"
+  have="$("$DOCKER" image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE" 2>/dev/null || true)"
+  if [ -n "$want" ] && [ "$have" != "$want" ]; then
+    echo "L'immagine non corrisponde al repository: provo ad aggiornarla..." >&2
+    "$DOCKER" pull -q "$IMAGE" >/dev/null 2>&1 || echo "avviso: aggiornamento non riuscito, uso l'immagine locale." >&2
+  fi
 fi
 
 # --- cartelle assolute indicate in .env (di solito la vault) ---------------------

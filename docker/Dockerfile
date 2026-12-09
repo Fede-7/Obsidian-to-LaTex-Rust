@@ -52,5 +52,9 @@ ENV HOME=/cache \
 RUN mkdir -p /cache /work && chmod 777 /cache
 WORKDIR /work
 
+# commit da cui è costruita l'immagine: scripts/o2l-docker.sh la aggiorna se non corrisponde al repository
+ARG GIT_SHA=sconosciuto
+LABEL org.opencontainers.image.revision=$GIT_SHA
+
 ENTRYPOINT ["o2l"]
 CMD ["--help"]

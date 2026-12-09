@@ -67,6 +67,8 @@ jobs:
   # l'esempio dentro il container. Su main viene anche pubblicata su ghcr.io.
   docker:
     runs-on: ubuntu-latest
+    env:
+      O2L_UPDATE: "0"
     permissions:
       contents: read
       packages: write
@@ -84,6 +86,7 @@ jobs:
           tags: o2l:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          build-args: GIT_SHA=${{ github.sha }}
       - name: Strumenti nel container (o2l doctor)
         run: |
           cp .env_example .env
@@ -121,3 +124,4 @@ jobs:
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
+          build-args: GIT_SHA=${{ github.sha }}
