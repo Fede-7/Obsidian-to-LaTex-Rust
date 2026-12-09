@@ -124,7 +124,7 @@ Pandoc e le note: gli avvisi di Pandoc sono mostrati, lo stderr è incluso nei m
 
 ## Sintassi supportata
 
-Come il progetto originale: callout Obsidian (`> [!note]`, `[!warning]`, `[!esempio]`, `[!quote]`...), callout `> [!aside]` (testo + immagine o grafico Mermaid), wikilink `![[img.png|300]]`, blocchi di codice con `listings`, diagrammi Mermaid, conversione `.webp` → `.png`. Esempi in `Obsidian-folder-example/Example.md` e `tests/fixtures/Layout.md`.
+Come il progetto originale: callout Obsidian (`> [!note]`, `[!warning]`, `[!esempio]`, `[!quote]`...), callout `> [!aside]` (testo + immagine o grafico Mermaid), wikilink `![[img.png|300]]`, blocchi di codice con `listings`, diagrammi Mermaid, conversione `.webp` → `.png`. Esempi in `Obsidian-folder-example/Example.md`, `Obsidian-folder-example/Mermaid.md` (dieci tipi di diagramma, anche in callout, colonne e aside; si compila con `o2l build --only Mermaid`) e `tests/fixtures/Layout.md`.
 
 ### Estensioni del porting
 
