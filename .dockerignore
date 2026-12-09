@@ -1,0 +1,7 @@
+# Il contesto di build serve solo per compilare o2l
+*
+!Cargo.toml
+!Cargo.lock
+!src
+src/fonts
+src/latex/node_modules

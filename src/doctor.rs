@@ -1,0 +1,286 @@
+//! `o2l doctor`: controlla gli strumenti esterni e il progetto.
+//!
+//! Gli strumenti vengono **eseguiti** (`--version`), non solo cercati nel `PATH`:
+//! un `node` che non parte per una libreria condivisa mancante, per esempio dopo un
+//! aggiornamento parziale del sistema, viene mostrato con il suo messaggio d'errore.
+
+use std::{path::Path, process::Command, time::Duration};
+
+use crate::{build, config::Config, proc};
+
+/// Versione minima di Pandoc (l'AST JSON e i filtri la richiedono).
+const PANDOC_MIN: (u32, u32) = (3, 8);
+/// Versione minima di Node.js richiesta da mermaid-cli.
+const NODE_MIN: (u32, u32) = (22, 13);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Status {
+    Ok,
+    Warn,
+    Fail,
+}
+
+#[derive(Debug)]
+pub struct Check {
+    pub name: &'static str,
+    pub status: Status,
+    pub detail: String,
+    pub hint: Option<String>,
+}
+
+impl Check {
+    fn ok(name: &'static str, detail: impl Into<String>) -> Self {
+        Check {
+            name,
+            status: Status::Ok,
+            detail: detail.into(),
+            hint: None,
+        }
+    }
+    fn warn(name: &'static str, detail: impl Into<String>, hint: impl Into<String>) -> Self {
+        Check {
+            name,
+            status: Status::Warn,
+            detail: detail.into(),
+            hint: Some(hint.into()),
+        }
+    }
+    fn fail(name: &'static str, detail: impl Into<String>, hint: impl Into<String>) -> Self {
+        Check {
+            name,
+            status: Status::Fail,
+            detail: detail.into(),
+            hint: Some(hint.into()),
+        }
+    }
+}
+
+/// Primo `major.minor` che compare nel testo (`pandoc 3.8.2.1`, `v22.13.0`).
+pub fn parse_version(text: &str) -> Option<(u32, u32)> {
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let mut parts = text[start..]
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .next()?
+        .split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// Esegue `program args` e ne restituisce la prima riga di output, o l'errore.
+fn first_line(program: &std::ffi::OsStr, args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    match proc::run(cmd, None, Some(Duration::from_secs(60))) {
+        Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string()),
+        Ok(out) => Err(proc::tail_lines(&out.stderr_text(), 3)),
+        Err(e) => Err(format!("{e:#}")),
+    }
+}
+
+const DOCKER_HINT: &str =
+    "In alternativa usa l'immagine Docker: scripts/o2l-docker.sh (non serve installare nulla).";
+
+fn check_pandoc() -> Check {
+    match first_line("pandoc".as_ref(), &["--version"]) {
+        Err(e) => Check::fail(
+            "pandoc",
+            e,
+            format!("Installa Pandoc >= 3.8 (https://pandoc.org/installing.html). {DOCKER_HINT}"),
+        ),
+        Ok(line) => match parse_version(&line) {
+            Some(v) if v >= PANDOC_MIN => Check::ok("pandoc", line),
+            _ => Check::fail(
+                "pandoc",
+                format!("{line}: troppo vecchio"),
+                format!(
+                    "Serve Pandoc >= {}.{}. {DOCKER_HINT}",
+                    PANDOC_MIN.0, PANDOC_MIN.1
+                ),
+            ),
+        },
+    }
+}
+
+fn check_lualatex() -> Check {
+    match first_line("lualatex".as_ref(), &["--version"]) {
+        Ok(line) => Check::ok("lualatex", line),
+        Err(e) => Check::fail(
+            "lualatex",
+            e,
+            format!(
+                "Installa TeX Live con LuaLaTeX (pacchetti luatex e latex-extra). {DOCKER_HINT}"
+            ),
+        ),
+    }
+}
+
+fn check_node() -> Check {
+    match first_line("node".as_ref(), &["--version"]) {
+        Err(e) => Check::fail(
+            "node",
+            e,
+            format!(
+                "Node.js non parte: sul tuo sistema potrebbe essere un aggiornamento parziale \
+                 (completa l'aggiornamento dei pacchetti) oppure installa Node con fnm/nvm. {DOCKER_HINT}"
+            ),
+        ),
+        Ok(line) => match parse_version(&line) {
+            Some(v) if v >= NODE_MIN => Check::ok("node", line),
+            _ => Check::warn(
+                "node",
+                format!("{line}: versione vecchia"),
+                format!(
+                    "mermaid-cli richiede Node >= {}.{}.",
+                    NODE_MIN.0, NODE_MIN.1
+                ),
+            ),
+        },
+    }
+}
+
+fn check_mermaid(cfg: &Config, node_ok: bool) -> Check {
+    match build::resolve_mmdc(cfg) {
+        Some(path) => match first_line(path.as_os_str(), &["--version"]) {
+            Ok(v) => Check::ok("mmdc", format!("{v} ({})", path.display())),
+            Err(e) => Check::fail(
+                "mmdc",
+                format!("{} non parte: {e}", path.display()),
+                format!("Se manca Chromium o node è rotto, correggi quello. {DOCKER_HINT}"),
+            ),
+        },
+        None if !node_ok => Check::fail(
+            "mmdc",
+            "non installato e node non funziona",
+            format!("Senza node mermaid-cli non si può installare. {DOCKER_HINT}"),
+        ),
+        None => match first_line("npm".as_ref(), &["--version"]) {
+            Ok(v) => Check::warn(
+                "mmdc",
+                format!("non installato (npm {v})"),
+                "Verrà installato in src/latex alla prima build (serve la rete).",
+            ),
+            Err(e) => Check::fail(
+                "mmdc",
+                format!("non installato e npm non funziona: {e}"),
+                format!("Installa npm. {DOCKER_HINT}"),
+            ),
+        },
+    }
+}
+
+fn check_project(cfg: &Config) -> Vec<Check> {
+    let mut out = Vec::new();
+    let dir = |label: &'static str, path: &Path, hint: &str, fail: bool| {
+        if path.is_dir() {
+            Check::ok(label, path.display().to_string())
+        } else if fail {
+            Check::fail(label, format!("{} non esiste", path.display()), hint)
+        } else {
+            Check::warn(label, format!("{} non esiste", path.display()), hint)
+        }
+    };
+    match cfg.obsidian_dir() {
+        Ok(p) if p.is_dir() => out.push(Check::ok("note", p.display().to_string())),
+        Ok(p) => out.push(Check::fail(
+            "note",
+            format!("{} non esiste", p.display()),
+            "Imposta OBSIDIAN_NOTES_DIR nel file .env.",
+        )),
+        Err(e) => out.push(Check::fail(
+            "note",
+            format!("{e:#}"),
+            "Copia .env_example in .env e imposta OBSIDIAN_NOTES_DIR.",
+        )),
+    }
+    out.push(dir(
+        "font",
+        &cfg.fonts_dir,
+        "Servono i font del progetto (src/fonts).",
+        true,
+    ));
+    out.push(dir(
+        "risorse LaTeX",
+        &cfg.assets_dir,
+        "Manca src/latex (classe e template).",
+        true,
+    ));
+    if cfg.cover_dir.join("uni_logo.pdf").is_file() {
+        out.push(Check::ok("logo", "media/cover/uni_logo.pdf"));
+    } else {
+        out.push(Check::warn(
+            "logo",
+            "uni_logo.pdf assente: la copertina esce senza logo",
+            "Copia il tuo logo in media/cover/uni_logo.pdf.",
+        ));
+    }
+    out
+}
+
+/// Esegue tutti i controlli.
+pub fn run_checks(cfg: &Config) -> Vec<Check> {
+    let node = check_node();
+    let node_ok = node.status != Status::Fail;
+    let mut checks = vec![check_pandoc(), check_lualatex(), node];
+    checks.push(check_mermaid(cfg, node_ok));
+    checks.extend(check_project(cfg));
+    checks
+}
+
+/// Stampa il resoconto; restituisce `true` se nessun controllo è fallito.
+pub fn report(checks: &[Check]) -> bool {
+    for c in checks {
+        let mark = match c.status {
+            Status::Ok => "ok  ",
+            Status::Warn => "avv ",
+            Status::Fail => "ERR ",
+        };
+        println!("[{mark}] {:<14} {}", c.name, c.detail);
+        if let (Some(hint), false) = (&c.hint, c.status == Status::Ok) {
+            println!("       -> {hint}");
+        }
+    }
+    let failed = checks.iter().filter(|c| c.status == Status::Fail).count();
+    if failed == 0 {
+        println!("\nTutto a posto.");
+    } else {
+        let tools = ["pandoc", "lualatex", "node", "mmdc"];
+        let tool_failed = checks
+            .iter()
+            .any(|c| c.status == Status::Fail && tools.contains(&c.name));
+        println!("\n{failed} controlli falliti.");
+        if tool_failed {
+            println!("{DOCKER_HINT}");
+        }
+    }
+    failed == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_versions() {
+        assert_eq!(parse_version("pandoc 3.8.2.1"), Some((3, 8)));
+        assert_eq!(parse_version("v22.13.0"), Some((22, 13)));
+        assert_eq!(parse_version("11.4.2"), Some((11, 4)));
+        assert_eq!(parse_version("nessuna versione"), None);
+        assert!(parse_version("pandoc 3.1.3").unwrap() < PANDOC_MIN);
+        assert!(parse_version("v24.22.3").unwrap() >= NODE_MIN);
+    }
+
+    #[test]
+    fn missing_tool_reports_error_with_docker_hint() {
+        let err = first_line("o2l-strumento-inesistente".as_ref(), &["--version"]).unwrap_err();
+        assert!(!err.is_empty());
+        let c = Check::fail("x", err, DOCKER_HINT);
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.hint.unwrap().contains("Docker"));
+    }
+}

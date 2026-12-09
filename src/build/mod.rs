@@ -25,6 +25,8 @@ mod mermaid;
 mod options;
 mod vault;
 
+pub(crate) use mermaid::resolve_mmdc;
+
 pub use options::{paper_spec, resolve_formats, BuildOptions, DEFAULT_FORMATS, KNOWN_FORMATS};
 
 use auto_chapters::write_auto_main;

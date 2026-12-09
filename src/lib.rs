@@ -18,6 +18,7 @@ pub mod cache;
 pub mod check;
 pub mod config;
 pub mod convert;
+pub mod doctor;
 pub mod export;
 pub mod filter;
 pub mod images;

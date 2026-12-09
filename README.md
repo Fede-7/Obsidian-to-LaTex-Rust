@@ -17,12 +17,30 @@ Gli script `bash` e il filtro `Lua` sono sostituiti da un unico eseguibile, `o2l
 
 Non servono più `bash`, `perl`, `sed`, `find`, `realpath`, `file`, `ffmpeg`: il porting funziona quindi anche su macOS e Windows senza WSL.
 
-## Requisiti
+## Installazione
+
+Ci sono due strade. La prima evita ogni problema di dipendenze.
+
+### Con Docker (consigliato)
+
+Serve solo [Docker](https://docs.docker.com/get-docker/) (o Podman). Pandoc 3.8, TeX Live, Node, mermaid-cli e Chromium sono già nell'immagine; funziona uguale su Linux, macOS e Windows (da WSL2).
+
+```bash
+git clone https://github.com/Fede-7/Obsidian-to-LaTex-Rust.git && cd Obsidian-to-LaTex-Rust
+cp .env_example .env                       # e imposta OBSIDIAN_NOTES_DIR
+scripts/o2l-docker.sh build A4             # al posto di `o2l build A4`
+```
+
+`scripts/o2l-docker.sh` accetta gli stessi comandi di `o2l` (`build`, `check`, `export`, `doctor`...). La prima volta scarica l'immagine da `ghcr.io` oppure, se non è raggiungibile, la costruisce dal `docker/Dockerfile` (qualche minuto, circa 3 GB su disco). I file generati appartengono al tuo utente. Le cartelle indicate in `.env` con un percorso assoluto (di solito la vault) vengono montate in automatico, in sola lettura per le note; un percorso relativo che esce dal progetto (`../vault`) non è visibile nel container, quindi usa un percorso assoluto. La cache dei font TeX sta in `~/.cache/o2l-docker`, così le build successive partono subito. Con `--watch` su macOS/Windows le modifiche ai file possono non essere rilevate: ricompila a mano.
+
+### Installazione nativa
 
 - Rust (edition 2021) per compilare
 - **Pandoc ≥ 3.8** (serve l'opzione `--syntax-highlighting`) con `wikilinks_title_after_pipe`
 - TeX Live / MacTeX con `lualatex` e i pacchetti completi
-- Node.js ≥ 22.13 e npm (per `@mermaid-js/mermaid-cli`, installato in `src/latex/` alla prima build)
+- Node.js ≥ 22.13 e npm (per `@mermaid-js/mermaid-cli`, installato in `src/latex/` alla prima build; se `mmdc` è già nel `PATH` o indicato nella variabile d'ambiente `MMDC`, non si installa nulla)
+
+`o2l doctor` esegue davvero ogni strumento e dice cosa non va, per esempio un `node` che non parte per una libreria mancante dopo un aggiornamento parziale del sistema, e rimanda a Docker se serve.
 
 ## Struttura delle cartelle
 

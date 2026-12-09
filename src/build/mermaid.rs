@@ -20,12 +20,38 @@ use crate::{cache::hex, config::Config, proc};
 //  Mermaid
 // ============================================================
 
+/// Dove trovare `mmdc`, in ordine: variabile `MMDC`, installazione locale
+/// (`<assets_dir>/node_modules/.bin/mmdc`), `mmdc` nel `PATH`.
+pub(crate) fn resolve_mmdc(cfg: &Config) -> Option<PathBuf> {
+    resolve_mmdc_with(cfg, env::var_os("MMDC"))
+}
+
+fn resolve_mmdc_with(cfg: &Config, from_env: Option<OsString>) -> Option<PathBuf> {
+    if let Some(value) = from_env.filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let local = cfg.assets_dir.join("node_modules/.bin/mmdc");
+    if local.is_file() {
+        return Some(local);
+    }
+    which::which("mmdc").ok()
+}
+
 /// Installa mermaid-cli se manca e restituisce il `PATH` per i processi LaTeX.
+///
+/// Se `mmdc` è già disponibile (variabile `MMDC`, installazione locale o `PATH`,
+/// come nell'immagine Docker) non si esegue nessun `npm install`.
 pub(super) fn prepare_mermaid(cfg: &Config, timeout: Duration) -> Result<OsString> {
-    let node_modules = cfg.assets_dir.join("node_modules");
-    if !node_modules.is_dir() {
-        which::which("npm")
-            .map_err(|_| anyhow!("npm non trovato. Installa Node.js/npm prima di usare le risorse LaTeX (src/latex)."))?;
+    if resolve_mmdc(cfg).is_none() {
+        which::which("npm").map_err(|_| {
+            anyhow!(
+                "mmdc e npm non trovati. Installa Node.js (>= 22.13) oppure usa l'immagine \
+                 Docker (scripts/o2l-docker.sh). `o2l doctor` controlla gli strumenti."
+            )
+        })?;
         info!("Installo mermaid-cli (npm install)…");
         let mut cmd = Command::new("npm");
         cmd.arg("install")
@@ -35,28 +61,26 @@ pub(super) fn prepare_mermaid(cfg: &Config, timeout: Duration) -> Result<OsStrin
         let out = proc::run(cmd, None, Some(timeout.max(Duration::from_secs(900))))?;
         if !out.status.success() {
             bail!(
-                "npm install è terminato con {}:\n{}",
+                "npm install è terminato con {}:\n{}\nSe node non parte, `o2l doctor` indica il motivo; \
+                 in alternativa usa l'immagine Docker (scripts/o2l-docker.sh).",
                 out.status,
                 proc::tail_lines(&out.stderr_text(), 15)
             );
         }
     }
 
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    let bin = node_modules.join(".bin");
-    if bin.join("mmdc").is_file() {
-        dirs.push(bin);
-    }
-    dirs.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
-    let path_env = env::join_paths(dirs).context("PATH non valido")?;
-
-    which::which_in("mmdc", Some(&path_env), &cfg.project_dir).map_err(|_| {
+    let mmdc = resolve_mmdc(cfg).ok_or_else(|| {
         anyhow!(
-            "mmdc non trovato in {}. Esegui npm install --prefix {0}.",
+            "mmdc non trovato dopo l'installazione in {}. Esegui `o2l doctor`.",
             cfg.assets_dir.display()
         )
     })?;
-    Ok(path_env)
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = mmdc.parent() {
+        dirs.push(dir.to_path_buf());
+    }
+    dirs.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    env::join_paths(dirs).context("PATH non valido")
 }
 
 /// MD5 esadecimale del contenuto (nome dei PDF dei diagrammi).
@@ -104,6 +128,28 @@ pub(super) fn prune_mermaid(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mmdc_resolution_prefers_env_then_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config::load(dir.path(), false).unwrap();
+        let local = cfg.assets_dir.join("node_modules/.bin");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("mmdc"), "").unwrap();
+        let custom = dir.path().join("mio-mmdc");
+        std::fs::write(&custom, "").unwrap();
+
+        assert_eq!(
+            resolve_mmdc_with(&cfg, Some(custom.clone().into())),
+            Some(custom)
+        );
+        assert_eq!(resolve_mmdc_with(&cfg, None), Some(local.join("mmdc")));
+        // una variabile che punta a un file inesistente è ignorata
+        assert_eq!(
+            resolve_mmdc_with(&cfg, Some("/non/esiste/mmdc".into())),
+            Some(local.join("mmdc"))
+        );
+    }
+
     use super::*;
 
     #[test]

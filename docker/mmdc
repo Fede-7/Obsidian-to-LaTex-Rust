@@ -1,0 +1,3 @@
+#!/bin/sh
+# mmdc per l'immagine Docker: Chromium parte senza sandbox (il container è già isolato).
+exec /usr/local/bin/mmdc -p /opt/o2l/puppeteer.json "$@"

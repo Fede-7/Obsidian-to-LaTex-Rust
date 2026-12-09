@@ -131,6 +131,9 @@ enum Command {
         #[arg(long, default_value_t = 600, value_name = "SECONDI")]
         timeout: u64,
     },
+    /// Controlla gli strumenti esterni (Pandoc, LuaLaTeX, Node, mmdc) e il progetto
+    Doctor,
+
     /// Controlla le note senza compilare: wikilink e immagini mancanti, titoli saltati
     Check {
         /// Esce con errore anche per gli avvisi (titoli saltati, note senza titolo)
@@ -264,6 +267,13 @@ fn run(cli: Cli) -> Result<()> {
             };
             let written = export::export(&cfg, &opts, &output, Duration::from_secs(timeout))?;
             info!("Esportazione completata -> {}", written.display());
+            Ok(())
+        }
+        Command::Doctor => {
+            let cfg = Config::load(&project_dir, false)?;
+            if !obsidian_to_latex::doctor::report(&obsidian_to_latex::doctor::run_checks(&cfg)) {
+                bail!("alcuni controlli sono falliti");
+            }
             Ok(())
         }
         Command::Check { strict } => {

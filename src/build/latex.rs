@@ -31,7 +31,9 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> Str
         images = cfg.images_dir.display(),
         sources = cfg.cover_dir.display(),
         mermaid = mermaid_dir.display(),
-        mmdc = cfg.assets_dir.join("node_modules/.bin/mmdc").display(),
+        mmdc = super::mermaid::resolve_mmdc(cfg)
+            .unwrap_or_else(|| cfg.assets_dir.join("node_modules/.bin/mmdc"))
+            .display(),
         main = main,
     )
 }
