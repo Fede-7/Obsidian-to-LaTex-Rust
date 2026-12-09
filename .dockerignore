@@ -3,5 +3,7 @@
 !Cargo.toml
 !Cargo.lock
 !src
+!docker/mmdc
+!docker/puppeteer.json
 src/fonts
 src/latex/node_modules
