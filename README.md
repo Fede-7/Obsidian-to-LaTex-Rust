@@ -31,7 +31,7 @@ cp .env_example .env                       # e imposta OBSIDIAN_NOTES_DIR
 scripts/o2l-docker.sh build A4             # al posto di `o2l build A4`
 ```
 
-`scripts/o2l-docker.sh` accetta gli stessi comandi di `o2l` (`build`, `check`, `export`, `doctor`...). La prima volta scarica l'immagine da `ghcr.io` oppure, se non è raggiungibile, la costruisce dal `docker/Dockerfile` (qualche minuto, circa 3 GB su disco). I file generati appartengono al tuo utente. Le cartelle indicate in `.env` con un percorso assoluto (di solito la vault) vengono montate in automatico, in sola lettura per le note; un percorso relativo che esce dal progetto (`../vault`) non è visibile nel container, quindi usa un percorso assoluto. La cache dei font TeX sta in `~/.cache/o2l-docker`, così le build successive partono subito. Con `--watch` su macOS/Windows le modifiche ai file possono non essere rilevate: ricompila a mano.
+`scripts/o2l-docker.sh` accetta gli stessi comandi di `o2l` (`build`, `check`, `export`, `doctor`...). La prima volta scarica l'immagine da `ghcr.io` oppure, se non è raggiungibile, la costruisce dal `docker/Dockerfile` (qualche minuto e alcuni GB su disco, per via di TeX Live). I file generati appartengono al tuo utente. Le cartelle indicate in `.env` con un percorso assoluto (di solito la vault) vengono montate in automatico, in sola lettura per le note; un percorso relativo che esce dal progetto (`../vault`) non è visibile nel container, quindi usa un percorso assoluto. La cache dei font TeX sta in `~/.cache/o2l-docker`, così le build successive partono subito. Con `--watch` su macOS/Windows le modifiche ai file possono non essere rilevate: ricompila a mano.
 
 ### Installazione nativa
 
