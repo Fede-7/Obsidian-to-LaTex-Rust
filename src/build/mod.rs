@@ -33,7 +33,7 @@ use auto_chapters::write_auto_main;
 use figures::prepare_images;
 use latex::compile_format;
 pub use mermaid::mermaid_format_dir;
-use mermaid::prepare_mermaid;
+use mermaid::{chapters_use_mermaid, prepare_mermaid};
 pub use vault::link_notes;
 
 /// Esito di una build.
@@ -76,7 +76,14 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     }
 
     prepare_images(cfg)?;
-    let path_env = prepare_mermaid(cfg, opts.timeout)?;
+    // mermaid-cli (Node, Chromium) serve solo se i capitoli hanno diagrammi Mermaid:
+    // senza, una build funziona anche con Node assente o rotto
+    let path_env = if chapters_use_mermaid(cfg) {
+        prepare_mermaid(cfg, opts.timeout)?
+    } else {
+        info!("Nessun diagramma Mermaid nei capitoli: mmdc non necessario");
+        std::env::var_os("PATH").unwrap_or_default()
+    };
 
     // file da compilare al posto di main.tex, e la sua chiave nell'impronta: il
     // contenuto generato dipende da main.tex e da chapters/, già nell'impronta

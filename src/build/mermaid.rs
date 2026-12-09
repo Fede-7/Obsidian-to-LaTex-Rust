@@ -40,6 +40,16 @@ fn resolve_mmdc_with(cfg: &Config, from_env: Option<OsString>) -> Option<PathBuf
     which::which("mmdc").ok()
 }
 
+/// Vero se qualche capitolo convertito contiene un diagramma Mermaid.
+pub(super) fn chapters_use_mermaid(cfg: &Config) -> bool {
+    walkdir::WalkDir::new(&cfg.chapters_dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "tex"))
+        .filter_map(|e| fs::read_to_string(e.path()).ok())
+        .any(|text| text.contains("\\begin{mermaid}"))
+}
+
 /// Installa mermaid-cli se manca e restituisce il `PATH` per i processi LaTeX.
 ///
 /// Se `mmdc` è già disponibile (variabile `MMDC`, installazione locale o `PATH`,
@@ -134,6 +144,22 @@ pub(super) fn prune_mermaid(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detects_mermaid_in_chapters() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config::load(dir.path(), false).unwrap();
+        assert!(!chapters_use_mermaid(&cfg), "nessuna cartella dei capitoli");
+        fs::create_dir_all(&cfg.chapters_dir).unwrap();
+        fs::write(cfg.chapters_dir.join("A.tex"), "\\chapter{A}\ntesto").unwrap();
+        assert!(!chapters_use_mermaid(&cfg));
+        fs::write(
+            cfg.chapters_dir.join("B.tex"),
+            "\\begin{mermaid}\ngraph TD\n\\end{mermaid}",
+        )
+        .unwrap();
+        assert!(chapters_use_mermaid(&cfg));
+    }
+
     #[test]
     fn mmdc_resolution_prefers_env_then_local() {
         let dir = tempfile::tempdir().unwrap();
