@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         texlive-science texlive-pictures texlive-plain-generic latexmk \
         fonts-noto-core fonts-noto-mono fonts-noto-cjk \
         chromium poppler-utils ca-certificates curl \
+        graphviz plantuml librsvg2-bin \
     && curl -fsSL -o /tmp/pandoc.deb \
         "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-$(dpkg --print-architecture).deb" \
     && dpkg -i /tmp/pandoc.deb \

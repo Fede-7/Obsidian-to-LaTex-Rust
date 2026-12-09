@@ -93,6 +93,36 @@ pub(super) fn code(node: &Value, custom: &HashMap<String, String>) -> Option<Vec
     }
 }
 
+/// Ambiente LaTeX che disegna un blocco di diagramma, in base alla lingua del blocco:
+/// `mermaid`, `dot`/`graphviz` (Graphviz), `plantuml`/`puml`, `tikz`.
+pub(super) fn diagram_env(fence: &str) -> Option<&'static str> {
+    match fence.to_lowercase().as_str() {
+        "mermaid" => Some("mermaid"),
+        "dot" | "graphviz" => Some("ubdot"),
+        "plantuml" | "puml" => Some("ubplantuml"),
+        "tikz" => Some("ubtikz"),
+        _ => None,
+    }
+}
+
+/// LaTeX di un diagramma, oppure `None` se `fence` non è un diagramma.
+///
+/// PlantUML senza `@startuml` e TikZ senza ambiente vengono completati, così nelle
+/// note basta scrivere il contenuto. Per `mermaid` il testo resta identico a prima:
+/// il PDF del diagramma è nominato con l'MD5 del sorgente.
+pub(super) fn diagram_latex(fence: &str, body: &str) -> Option<String> {
+    let env = diagram_env(fence)?;
+    let trimmed = body.trim_end_matches('\n');
+    let body = match env {
+        "ubplantuml" if !body.contains("@start") => format!("@startuml\n{trimmed}\n@enduml"),
+        "ubtikz" if !body.contains("\\begin{") => {
+            format!("\\begin{{tikzpicture}}\n{trimmed}\n\\end{{tikzpicture}}")
+        }
+        _ => body.to_string(),
+    };
+    Some(format!("\\begin{{{env}}}\n{body}\n\\end{{{env}}}"))
+}
+
 /// Ogni blocco di codice diventa
 /// `\begin{ubcode}{<linguaggio listings>}{<etichetta>} ... \end{ubcode}`
 /// (ambiente definito in `unina_doc_class.cls`); i blocchi `mermaid` diventano
@@ -108,10 +138,8 @@ fn code_block(node: &Value, custom: &HashMap<String, String>) -> Option<Vec<Valu
         .unwrap_or("");
     let body = node.pointer("/c/1").and_then(Value::as_str).unwrap_or("");
 
-    if fence.to_lowercase() == "mermaid" {
-        return Some(vec![raw_block(format!(
-            "\\begin{{mermaid}}\n{body}\n\\end{{mermaid}}"
-        ))]);
+    if let Some(latex) = diagram_latex(fence, body) {
+        return Some(vec![raw_block(latex)]);
     }
 
     let key = trim_ws(&fence.to_lowercase()).to_string();
@@ -177,6 +205,43 @@ mod tests {
             out[0]["c"][1].as_str().unwrap(),
             "\\begin{mermaid}\ngraph TD\nA-->B\n\n\\end{mermaid}"
         );
+    }
+
+    #[test]
+    fn other_diagrams_become_their_environments() {
+        let block = |lang: &str, text: &str| json!({"t":"CodeBlock","c":[["",[lang],[]],text]});
+        let custom = HashMap::new();
+        let out = code_block(&block("dot", "digraph { a -> b }\n"), &custom).unwrap();
+        assert_eq!(
+            out[0]["c"][1].as_str().unwrap(),
+            "\\begin{ubdot}\ndigraph { a -> b }\n\n\\end{ubdot}"
+        );
+        // alias
+        assert_eq!(diagram_env("Graphviz"), Some("ubdot"));
+        assert_eq!(diagram_env("puml"), Some("ubplantuml"));
+        assert_eq!(diagram_env("python"), None);
+
+        // PlantUML: @startuml/@enduml aggiunti se mancano, rispettati se presenti
+        let l = diagram_latex("plantuml", "A -> B\n").unwrap();
+        assert_eq!(
+            l,
+            "\\begin{ubplantuml}\n@startuml\nA -> B\n@enduml\n\\end{ubplantuml}"
+        );
+        let l = diagram_latex("plantuml", "@startuml\nA -> B\n@enduml\n").unwrap();
+        assert!(!l.contains("@startuml\n@startuml"));
+
+        // TikZ: tikzpicture aggiunto se manca, rispettato se presente
+        let l = diagram_latex("tikz", "\\draw (0,0) -- (1,1);").unwrap();
+        assert_eq!(
+            l,
+            "\\begin{ubtikz}\n\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n\\end{ubtikz}"
+        );
+        let l = diagram_latex(
+            "tikz",
+            "\\begin{tikzpicture}\\draw (0,0);\\end{tikzpicture}",
+        )
+        .unwrap();
+        assert_eq!(l.matches("\\begin{tikzpicture}").count(), 1);
     }
 
     #[test]

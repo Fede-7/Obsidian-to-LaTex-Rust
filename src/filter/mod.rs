@@ -18,7 +18,7 @@ mod images;
 pub mod langs;
 
 use callout::callout;
-use code::{code, custom_languages};
+use code::{code, custom_languages, diagram_env, diagram_latex};
 use frontmatter::frontmatter;
 mod aside;
 mod columns;

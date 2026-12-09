@@ -72,12 +72,16 @@ fn first_line(program: &std::ffi::OsStr, args: &[&str]) -> Result<String, String
     let mut cmd = Command::new(program);
     cmd.args(args);
     match proc::run(cmd, None, Some(Duration::from_secs(60))) {
-        Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_string()),
+        Ok(out) if out.status.success() => {
+            // alcuni strumenti (dot -V) scrivono la versione su stderr
+            let first = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
+            let line = first(&String::from_utf8_lossy(&out.stdout));
+            Ok(if line.is_empty() {
+                first(&out.stderr_text())
+            } else {
+                line
+            })
+        }
         Ok(out) => Err(proc::tail_lines(&out.stderr_text(), 3)),
         Err(e) => Err(format!("{e:#}")),
     }
@@ -174,6 +178,76 @@ fn check_mermaid(cfg: &Config, node_ok: bool) -> Check {
     }
 }
 
+/// Vero se qualche nota contiene un blocco di codice con una di queste lingue.
+fn notes_use_fence(dir: &Path, languages: &[&str]) -> bool {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .any(|text| {
+            text.lines().any(|line| {
+                // anche dentro callout e aside: "> ```dot"
+                let line = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+                let Some(rest) = line
+                    .strip_prefix("```")
+                    .or_else(|| line.strip_prefix("~~~"))
+                else {
+                    return false;
+                };
+                let lang: String = rest
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect();
+                languages.contains(&lang.to_lowercase().as_str())
+            })
+        })
+}
+
+/// Strumento facoltativo: si controlla (eseguendolo) solo se le note lo usano.
+fn check_optional(
+    name: &'static str,
+    used: bool,
+    program: &str,
+    args: &[&str],
+    what: &str,
+) -> Check {
+    if !used {
+        return Check::ok(name, format!("non serve (nessun blocco {what} nelle note)"));
+    }
+    match first_line(program.as_ref(), args) {
+        Ok(line) => Check::ok(name, line),
+        Err(e) => Check::fail(
+            name,
+            format!("{e} (le note hanno blocchi {what})"),
+            format!("Installa {program}. {DOCKER_HINT}"),
+        ),
+    }
+}
+
+fn check_diagram_tools(cfg: &Config) -> Vec<Check> {
+    let notes = cfg.obsidian_dir().ok();
+    let uses = |langs: &[&str]| {
+        notes
+            .as_ref()
+            .is_some_and(|dir| notes_use_fence(dir, langs))
+    };
+    let dot = uses(&["dot", "graphviz"]);
+    let uml = uses(&["plantuml", "puml"]);
+    vec![
+        check_optional("graphviz", dot || uml, "dot", &["-V"], "dot/plantuml"),
+        check_optional("plantuml", uml, "plantuml", &["-version"], "plantuml"),
+        check_optional(
+            "rsvg-convert",
+            uml,
+            "rsvg-convert",
+            &["--version"],
+            "plantuml",
+        ),
+    ]
+}
+
 fn check_project(cfg: &Config) -> Vec<Check> {
     let mut out = Vec::new();
     let dir = |label: &'static str, path: &Path, hint: &str, fail: bool| {
@@ -228,6 +302,7 @@ pub fn run_checks(cfg: &Config) -> Vec<Check> {
     let node_ok = node.status != Status::Fail;
     let mut checks = vec![check_pandoc(), check_lualatex(), node];
     checks.push(check_mermaid(cfg, node_ok));
+    checks.extend(check_diagram_tools(cfg));
     checks.extend(check_project(cfg));
     checks
 }
@@ -249,7 +324,15 @@ pub fn report(checks: &[Check]) -> bool {
     if failed == 0 {
         println!("\nTutto a posto.");
     } else {
-        let tools = ["pandoc", "lualatex", "node", "mmdc"];
+        let tools = [
+            "pandoc",
+            "lualatex",
+            "node",
+            "mmdc",
+            "graphviz",
+            "plantuml",
+            "rsvg-convert",
+        ];
         let tool_failed = checks
             .iter()
             .any(|c| c.status == Status::Fail && tools.contains(&c.name));
@@ -273,6 +356,21 @@ mod tests {
         assert_eq!(parse_version("nessuna versione"), None);
         assert!(parse_version("pandoc 3.1.3").unwrap() < PANDOC_MIN);
         assert!(parse_version("v24.22.3").unwrap() >= NODE_MIN);
+    }
+
+    #[test]
+    fn detects_diagram_blocks_in_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "testo\n\n```python\nx\n```\n").unwrap();
+        assert!(!notes_use_fence(dir.path(), &["dot", "graphviz"]));
+        std::fs::write(dir.path().join("b.md"), "> ```Dot title\n> a -> b\n").unwrap();
+        // anche dentro un callout, dove il blocco è preceduto da "> "
+        assert!(notes_use_fence(dir.path(), &["dot"]));
+        std::fs::remove_file(dir.path().join("b.md")).unwrap();
+        assert!(!notes_use_fence(dir.path(), &["dot"]));
+        std::fs::write(dir.path().join("c.md"), "  ```dot\ndigraph{}\n```\n").unwrap();
+        assert!(notes_use_fence(dir.path(), &["dot", "graphviz"]));
+        assert!(!notes_use_fence(dir.path(), &["plantuml"]));
     }
 
     #[test]

@@ -93,10 +93,15 @@ pub fn mermaid_format_dir(cfg: &Config, fmt: &str) -> PathBuf {
     cfg.mermaid_dir.join(fmt)
 }
 
-/// Dopo la build: elimina i PDF dei diagrammi che non corrispondono più a
-/// nessun sorgente `.mmd` (diagrammi modificati o rimossi).
+/// Sorgenti dei diagrammi: (estensione del sorgente, prefisso dei file generati).
+/// Mermaid usa `mermaid.sty`, gli altri `o2l_diagrams.tex`: stessa convenzione di nomi.
+const DIAGRAM_SOURCES: [(&str, &str); 3] =
+    [("mmd", "mermaid"), ("dot", "dot"), ("puml", "plantuml")];
+
+/// Dopo la build: elimina i PDF (e gli SVG intermedi di PlantUML) dei diagrammi che
+/// non corrispondono più a nessun sorgente (diagrammi modificati o rimossi).
 ///
-/// `mermaid.sty` nomina i PDF con l'MD5 **in maiuscolo** (`\pdf@filemdfivesum`),
+/// I pacchetti LaTeX nominano i PDF con l'MD5 **in maiuscolo** (`\pdf@filemdfivesum`),
 /// mentre qui lo calcoliamo in minuscolo: i nomi si confrontano senza
 /// distinguere maiuscole e minuscole, altrimenti si eliminerebbero tutti i PDF.
 pub(super) fn prune_mermaid(dir: &Path) {
@@ -104,24 +109,25 @@ pub(super) fn prune_mermaid(dir: &Path) {
         return;
     };
     let mut keep = BTreeSet::new();
-    let mut pdfs = Vec::new();
+    let mut generated = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        match path.extension().and_then(|e| e.to_str()) {
-            Some("mmd") => {
-                if let Ok(data) = fs::read(&path) {
-                    keep.insert(format!("mermaid-{}.pdf", md5_hex(&data)).to_lowercase());
-                }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if let Some((_, prefix)) = DIAGRAM_SOURCES.iter().find(|(e, _)| *e == ext) {
+            if let Ok(data) = fs::read(&path) {
+                let pdf = format!("{prefix}-{}.pdf", md5_hex(&data)).to_lowercase();
+                keep.insert(format!("{pdf}.svg"));
+                keep.insert(pdf);
             }
-            Some("pdf") => pdfs.push(path),
-            _ => {}
+        } else if ext == "pdf" || ext == "svg" {
+            generated.push(path);
         }
     }
-    for pdf in pdfs {
-        let name = pdf.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    for file in generated {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if !keep.contains(&name.to_lowercase()) {
             debug!("diagramma non più usato: {name}");
-            let _ = fs::remove_file(&pdf);
+            let _ = fs::remove_file(&file);
         }
     }
 }
@@ -169,6 +175,34 @@ mod tests {
         prune_mermaid(d);
         assert!(d.join(&keep).exists());
         assert!(!d.join("mermaid-deadbeef.pdf").exists());
+    }
+
+    #[test]
+    fn prune_handles_graphviz_and_plantuml_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::write(d.join("dot-0.dot"), "digraph{a->b}").unwrap();
+        fs::write(d.join("plantuml-1.puml"), "@startuml\nA->B\n@enduml").unwrap();
+        let dot = format!("dot-{}.pdf", md5_hex(b"digraph{a->b}").to_uppercase());
+        let uml = format!(
+            "plantuml-{}.pdf",
+            md5_hex(b"@startuml\nA->B\n@enduml").to_uppercase()
+        );
+        for f in [
+            &dot,
+            &uml,
+            &format!("{uml}.svg"),
+            &"dot-AAAA.pdf".to_string(),
+            &"plantuml-BBBB.pdf.svg".to_string(),
+        ] {
+            fs::write(d.join(f), "x").unwrap();
+        }
+        prune_mermaid(d);
+        assert!(d.join(&dot).exists());
+        assert!(d.join(&uml).exists());
+        assert!(d.join(format!("{uml}.svg")).exists());
+        assert!(!d.join("dot-AAAA.pdf").exists());
+        assert!(!d.join("plantuml-BBBB.pdf.svg").exists());
     }
 
     #[test]

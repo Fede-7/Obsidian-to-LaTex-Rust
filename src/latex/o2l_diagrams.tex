@@ -1,0 +1,90 @@
+%% ---------------------------------------------------------------------------
+%%  Altri diagrammi: Graphviz (```dot), PlantUML (```plantuml), TikZ (```tikz).
+%%  Caricato da o2l_layout.tex. Come mermaid.sty: il PDF di ogni diagramma e'
+%%  nominato con l'MD5 del sorgente (<tipo>-<MD5>.pdf, nella cartella dei
+%%  diagrammi), quindi una build successiva rigenera solo quelli modificati.
+%% ---------------------------------------------------------------------------
+\makeatletter
+
+\newcounter{ubdiagram}
+\newcommand{\ub@diag@in}{}
+\newcommand{\ub@diag@out}{}
+\newcommand{\ub@diag@hash}{}
+\newsavebox{\ub@diag@box}
+\newif\ifub@diag@fit
+
+% #1 tipo (prefisso dei file), #2 estensione del sorgente
+\newcommand{\ub@diag@begin}[2]{%
+  \ShellEscape{mkdir -p "\mermaid@directory"}%
+  \edef\ub@diag@in{\mermaid@directory/#1-\theubdiagram.#2}%
+  \VerbatimEnvironment
+  \expandafter\VerbatimOut\expandafter{\ub@diag@in}%
+}
+
+% #1 tipo, #2 nome per i messaggi d'errore, #3 primo comando, #4 secondo comando
+% (facoltativo): devono creare \ub@diag@out, il PDF
+\newcommand{\ub@diag@end}[4]{%
+  \endVerbatimOut
+  \ifnum\ShellEscapeStatus=1\relax
+    \edef\ub@diag@hash{\pdf@filemdfivesum{\ub@diag@in}}%
+    \edef\ub@diag@out{\mermaid@directory/#1-\ub@diag@hash.pdf}%
+    \IfFileExists{\ub@diag@out}{}{%
+      \ShellEscape{#3}%
+      \ShellEscape{#4}%
+    }%
+    \IfFileExists{\ub@diag@out}{%
+      % dimensioni naturali; si riduce solo se non entra (mai ingrandito)
+      \sbox\ub@diag@box{\includegraphics{\ub@diag@out}}%
+      \ifdim\wd\ub@diag@box>\linewidth \ub@diag@fittrue
+      \else\ifdim\ht\ub@diag@box>0.36\textheight \ub@diag@fittrue
+      \else \ub@diag@fitfalse\fi\fi
+      \ifub@diag@fit
+        \includegraphics[width=\linewidth,height=0.36\textheight,keepaspectratio]{\ub@diag@out}%
+      \else
+        \usebox\ub@diag@box
+      \fi
+    }{%
+      \PackageError{o2l}{#2 did not create \ub@diag@out}%
+        {Controlla il sorgente del diagramma e che lo strumento sia installato (o2l doctor).}%
+    }%
+  \else
+    \PackageError{o2l}{Shell escape is disabled}%
+      {Compile with lualatex --shell-escape.}%
+  \fi
+  \stepcounter{ubdiagram}%
+}
+
+% Graphviz: dot -> PDF
+\newenvironment{ubdot}{%
+  \ub@diag@begin{dot}{dot}%
+}{%
+  \ub@diag@end{dot}{Graphviz (dot)}%
+    {dot -Tpdf "\ub@diag@in" -o "\ub@diag@out"}{}%
+}
+
+% PlantUML: SVG con plantuml, poi PDF con rsvg-convert
+\newenvironment{ubplantuml}{%
+  \ub@diag@begin{plantuml}{puml}%
+}{%
+  \ub@diag@end{plantuml}{PlantUML}%
+    {plantuml -tsvg -pipe -charset UTF-8 < "\ub@diag@in" > "\ub@diag@out.svg"}%
+    {rsvg-convert -f pdf -o "\ub@diag@out" "\ub@diag@out.svg"}%
+}
+
+% TikZ: disegnato direttamente da LaTeX; se e' piu' largo della riga si riduce
+\newsavebox{\ub@tikzbox}
+\newenvironment{ubtikz}{%
+  \par\smallskip
+  \begin{lrbox}{\ub@tikzbox}%
+}{%
+  \end{lrbox}%
+  \begingroup\centering
+  \ifdim\wd\ub@tikzbox>\linewidth
+    \resizebox{\linewidth}{!}{\usebox{\ub@tikzbox}}%
+  \else
+    \usebox{\ub@tikzbox}%
+  \fi
+  \par\endgroup\smallskip
+}
+
+\makeatother

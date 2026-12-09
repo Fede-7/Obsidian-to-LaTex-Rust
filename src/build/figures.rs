@@ -26,10 +26,19 @@ static ASIDE_RE: LazyLock<Regex> =
 /// Ambienti il cui contenuto è testo letterale: un `\includegraphics` scritto lì
 /// (es. in un blocco di codice LaTeX) non è un'immagine del documento.
 static LITERAL_ENV_RES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    ["ubcode", "lstlisting", "verbatim", "Verbatim", "mermaid"]
-        .iter()
-        .map(|name| Regex::new(&format!(r"(?s)\\begin\{{{name}\}}.*?\\end\{{{name}\}}")).unwrap())
-        .collect()
+    [
+        "ubcode",
+        "lstlisting",
+        "verbatim",
+        "Verbatim",
+        "mermaid",
+        "ubdot",
+        "ubplantuml",
+        "ubtikz",
+    ]
+    .iter()
+    .map(|name| Regex::new(&format!(r"(?s)\\begin\{{{name}\}}.*?\\end\{{{name}\}}")).unwrap())
+    .collect()
 });
 
 /// Estensioni provate quando il percorso ne è senza, come fa LaTeX.

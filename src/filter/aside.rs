@@ -8,8 +8,8 @@ use tracing::warn;
 
 use super::images::{DIM_RE, NUM_RE};
 use super::{
-    plain, quote_parts, raw_block, safe_images, split_first_line, webp_to_png, TAG_PREFIX_RE,
-    TAG_RE,
+    diagram_env, diagram_latex, plain, quote_parts, raw_block, safe_images, split_first_line,
+    webp_to_png, TAG_PREFIX_RE, TAG_RE,
 };
 use crate::text::{node_type, stringify, stringify_all, strip_ws, trim_ws};
 
@@ -85,12 +85,15 @@ fn aside_image_size(img: &Value) -> Option<String> {
         .or_else(|| aside_size(&caption))
 }
 
-fn is_mermaid(block: &Value) -> bool {
-    node_type(block) == "CodeBlock"
-        && block
-            .pointer("/c/0/1/0")
-            .and_then(Value::as_str)
-            .is_some_and(|class| class.to_lowercase() == "mermaid")
+/// Blocco ```mermaid / dot / plantuml / tikz: (lingua, codice senza righe finali vuote).
+fn diagram_block(block: &Value) -> Option<(String, String)> {
+    if node_type(block) != "CodeBlock" {
+        return None;
+    }
+    let fence = block.pointer("/c/0/1/0").and_then(Value::as_str)?;
+    diagram_env(fence)?;
+    let code = trim_trailing_newlines(block.pointer("/c/1").and_then(Value::as_str)?);
+    Some((fence.to_string(), code.to_string()))
 }
 
 pub(super) fn trim_trailing_newlines(s: &str) -> &str {
@@ -141,20 +144,17 @@ pub(super) fn aside(node: &Value) -> Option<Vec<Value>> {
         return Some(blocks);
     }
 
-    // grafico mermaid dopo il "---": al posto dell'immagine
-    let mermaid_code = after
+    // diagramma (mermaid, dot, plantuml, tikz) dopo il "---": al posto dell'immagine
+    let diagram = after
         .iter()
-        .find(|b| is_mermaid(b))
-        .and_then(|b| b.pointer("/c/1").and_then(Value::as_str))
-        .map(trim_trailing_newlines)
-        .filter(|code| !code.is_empty());
-    if let (true, Some(code)) = (seen_rule, mermaid_code) {
+        .find_map(diagram_block)
+        .filter(|(_, code)| !code.is_empty())
+        .and_then(|(fence, code)| diagram_latex(&fence, &code));
+    if let (true, Some(latex)) = (seen_rule, diagram) {
         let width = tag_size.as_deref().unwrap_or("0.420\\linewidth");
         let mut blocks = vec![raw_block(format!("\\begin{{ubasidem}}{{{width}}}"))];
         blocks.extend(text);
-        blocks.push(raw_block(format!(
-            "\\ubasidesplit\n\\begin{{mermaid}}\n{code}\n\\end{{mermaid}}"
-        )));
+        blocks.push(raw_block(format!("\\ubasidesplit\n{latex}")));
         blocks.push(raw_block("\\end{ubasidem}"));
         return Some(blocks);
     }

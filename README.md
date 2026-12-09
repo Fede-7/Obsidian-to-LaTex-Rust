@@ -1,6 +1,6 @@
 # Obsidian → LaTeX (versione Rust)
 
-Porting in Rust di [Obsidian-to-LaTex](https://github.com/Fede-7/Obsidian-to-LaTex): converte note Markdown in stile Obsidian in capitoli LaTeX tramite **Pandoc**, poi compila un documento unico con **LuaLaTeX** usando la classe `unina_doc_class.cls`. I diagrammi **Mermaid** diventano PDF e vengono inseriti nel documento.
+Porting in Rust di [Obsidian-to-LaTex](https://github.com/Fede-7/Obsidian-to-LaTex): converte note Markdown in stile Obsidian in capitoli LaTeX tramite **Pandoc**, poi compila un documento unico con **LuaLaTeX** usando la classe `unina_doc_class.cls`. I diagrammi (**Mermaid**, **Graphviz**, **PlantUML**, **TikZ**) diventano PDF o disegni e vengono inseriti nel documento.
 
 Gli script `bash` e il filtro `Lua` sono sostituiti da un unico eseguibile, `o2l`.
 
@@ -134,7 +134,7 @@ Codici di uscita: `0` ok, `1` errore, `2` uso errato, `3` una o più note non co
 - **Note**: ogni capitolo `.tex` è rigenerato solo se cambia l'impronta SHA-256 della nota (insieme a versione di `o2l`, Pandoc e template). Le note eliminate dal vault perdono anche il loro capitolo e il collegamento.
 - **Formati**: un PDF è ricompilato solo se è cambiato qualcosa che lo riguarda (capitoli, immagini, font, copertina, `main.tex`, classe, opzioni), valutato sul **contenuto** dei file: un `touch`, una copia o un `git checkout` che non cambiano i byte non causano ricompilazioni. Gli hash sono memorizzati nel manifest e ricalcolati solo se cambiano dimensione o data. I formati sono compilati in cartelle di lavoro separate (`.o2l-cache/build/<formato>`).
 - **LuaLaTeX**: le passate si ripetono finché indice e riferimenti non cambiano più (massimo 4), non sempre due.
-- **Mermaid**: il PDF di un diagramma è nominato con l'MD5 del sorgente; si rigenerano solo i diagrammi modificati e quelli non più usati vengono eliminati.
+- **Diagrammi**: il PDF di ogni diagramma (Mermaid, Graphviz, PlantUML) è nominato con l'MD5 del sorgente; si rigenerano solo quelli modificati e quelli non più usati vengono eliminati.
 
 Un manifest illeggibile o scritto da un'altra versione viene scartato e si riparte da zero. Se qualcosa sembra "bloccato", `--force` o la cancellazione di `.o2l-cache/` ripristinano tutto.
 
@@ -145,6 +145,16 @@ Pandoc e le note: gli avvisi di Pandoc sono mostrati, lo stderr è incluso nei m
 Come il progetto originale: callout Obsidian (`> [!note]`, `[!warning]`, `[!esempio]`, `[!quote]`...), callout `> [!aside]` (testo + immagine o grafico Mermaid), wikilink `![[img.png|300]]`, blocchi di codice con `listings`, diagrammi Mermaid, conversione `.webp` → `.png`. Esempi in `Obsidian-folder-example/Example.md`, `Obsidian-folder-example/Mermaid.md` (dieci tipi di diagramma, anche in callout, colonne e aside; si compila con `o2l build --only Mermaid`) e `tests/fixtures/Layout.md`.
 
 ### Estensioni del porting
+
+**Altri diagrammi.** Oltre a ```` ```mermaid ````, il blocco di codice può avere queste lingue e viene reso come diagramma (per mostrarne il sorgente usa un'altra lingua, per esempio `text`):
+
+| Lingua | Strumento | Note |
+|---|---|---|
+| `dot`, `graphviz` | Graphviz (`dot`) | PDF vettoriale |
+| `plantuml`, `puml` | PlantUML + `rsvg-convert` | `@startuml`/`@enduml` si possono omettere |
+| `tikz` | LaTeX (TikZ) | si può scrivere solo il contenuto, senza `tikzpicture` |
+
+I diagrammi funzionano anche nelle colonne, nei callout e dopo il `---` di un aside. Graphviz, PlantUML e `rsvg-convert` servono solo se le note usano quei blocchi (`o2l doctor` lo controlla); nell'immagine Docker ci sono già. I diagrammi piccoli restano a dimensione naturale, quelli troppo grandi si riducono alla riga. Esempio: `Obsidian-folder-example/Diagrammi.md` (`o2l build --only Diagrammi`).
 
 **Due colonne** `[!2colum]` (alias `2col`, `2cols`, `2column`, `2columns`, `2colonne`): due colonne di pari larghezza separate da una riga `---`. Ogni colonna può contenere testo, immagini, codice, tabelle, grafici Mermaid e callout annidati.
 
@@ -159,7 +169,7 @@ Come il progetto originale: callout Obsidian (`> [!note]`, `[!warning]`, `[!esem
 
 Le colonne non si spezzano tra due pagine (sono minipage): LaTeX le sposta intere, quindi evita colonne più alte di una pagina. Senza `---` il callout resta com'è e compare un avviso.
 
-**Aside solo testo** `> [!aside] 40%`: un riquadro stretto con bordo leggero (come le citazioni), con larghezza in percentuale (10–70%) o in px; senza dimensione il 55% della riga. Con `---` seguito da immagine o Mermaid resta l'aside con figura laterale di prima.
+**Aside solo testo** `> [!aside] 40%`: un riquadro stretto con bordo leggero (come le citazioni), con larghezza in percentuale (10–70%) o in px; senza dimensione il 55% della riga. Con `---` seguito da immagine o Mermaid resta l'aside con figura laterale di prima (anche un diagramma Graphviz, PlantUML o TikZ).
 
 Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
 
