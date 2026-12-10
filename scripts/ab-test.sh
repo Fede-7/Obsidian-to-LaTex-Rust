@@ -41,10 +41,37 @@ for d in A B; do
   printf 'OBSIDIAN_NOTES_DIR="%s"\n' "$W/vault" > "$W/$d/.env"
   python3 "$REPO/scripts/mkpng.py" "$W/$d/$IMG/aside.png" "$W/$d/$IMG/logo.png"
 done
-ln -sf "$(command -v mmdc)" "$W/A/build/node_modules/.bin/mmdc"
+# L'originale genera PDF Mermaid a pagina intera (mmdc senza --pdfFit) e li scala: difetto
+# corretto di proposito nel porting. Nella copia A si applica lo stesso rimedio (PDF
+# ritagliato, dimensioni naturali, ridotto solo se non entra), cosi' il confronto resta
+# sul resto. mermaid-cli 11 vuole --pdfFit, la 12 non lo conosce piu': si prova e si ripiega.
+printf '#!/bin/sh\n"%s" "$@" --pdfFit 2>/dev/null || exec "%s" "$@"\n' "$(command -v mmdc)" "$(command -v mmdc)" > "$W/A/build/node_modules/.bin/mmdc"
+chmod +x "$W/A/build/node_modules/.bin/mmdc"
+python3 - "$W/A/build/mermaid.sty" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = """      \\includegraphics[
+        width=\\linewidth,
+        height=0.36\\textheight,
+        keepaspectratio
+      ]{\\mermaid@output}%"""
+new = """      \\sbox\\mermaid@box{\\includegraphics{\\mermaid@output}}%
+      \\ifdim\\wd\\mermaid@box>\\linewidth
+        \\includegraphics[width=\\linewidth,height=0.36\\textheight,keepaspectratio]{\\mermaid@output}%
+      \\else\\ifdim\\ht\\mermaid@box>0.36\\textheight
+        \\includegraphics[width=\\linewidth,height=0.36\\textheight,keepaspectratio]{\\mermaid@output}%
+      \\else
+        \\usebox\\mermaid@box
+      \\fi\\fi"""
+assert old in s
+s = s.replace(old, new).replace("\\newcounter{mermaid}", "\\newcounter{mermaid}\n\\newsavebox{\\mermaid@box}")
+open(p, "w").write(s)
+PY
 # mmdc di B: conta le chiamate, per verificare la cache dei diagrammi
 CALLS="$W/mmdc-calls.txt"; : > "$CALLS"
-printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$CALLS" "$(command -v mmdc)" > "$W/B/src/latex/node_modules/.bin/mmdc"
+# (si contano solo le chiamate riuscite: con mermaid-cli 12 il primo tentativo con --pdfFit fallisce)
+printf '#!/bin/sh\n"%s" "$@"\nrc=$?\n[ "$rc" -eq 0 ] && echo x >> "%s"\nexit "$rc"\n' "$(command -v mmdc)" "$CALLS" > "$W/B/src/latex/node_modules/.bin/mmdc"
 chmod +x "$W/B/src/latex/node_modules/.bin/mmdc"
 
 echo "== 1. Stesso risultato dell'originale"
