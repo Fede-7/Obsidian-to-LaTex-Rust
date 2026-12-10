@@ -31,7 +31,12 @@
     \edef\mermaid@hash{\pdf@filemdfivesum{\mermaid@input}}%
     \edef\mermaid@output{\mermaid@directory/mermaid-fit-\mermaid@hash.pdf}%
     \IfFileExists{\mermaid@output}{}{%
+      % mermaid-cli 11 vuole --pdfFit per ritagliare il PDF; la 12 ritaglia da sola
+      % e non conosce piu' l'opzione: se il primo tentativo fallisce si riprova senza
       \ShellEscape{"\ubmmdc" -i "\mermaid@input" -o "\mermaid@output" --pdfFit --quiet}%
+      \IfFileExists{\mermaid@output}{}{%
+        \ShellEscape{"\ubmmdc" -i "\mermaid@input" -o "\mermaid@output" --quiet}%
+      }%
     }%
     \IfFileExists{\mermaid@output}{%
       % il PDF e' ritagliato sul diagramma (--pdfFit): dimensioni naturali,

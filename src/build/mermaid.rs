@@ -237,7 +237,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         fs::write(d.join("mermaid-0.mmd"), "graph TD; A-->B").unwrap();
-        let upper = format!("mermaid-fit-{}.pdf", md5_hex(b"graph TD; A-->B").to_uppercase());
+        let upper = format!(
+            "mermaid-fit-{}.pdf",
+            md5_hex(b"graph TD; A-->B").to_uppercase()
+        );
         assert_ne!(
             upper,
             upper.to_lowercase(),
