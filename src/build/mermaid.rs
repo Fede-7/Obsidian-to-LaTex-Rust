@@ -106,7 +106,7 @@ pub fn mermaid_format_dir(cfg: &Config, fmt: &str) -> PathBuf {
 /// Sorgenti dei diagrammi: (estensione del sorgente, prefisso dei file generati).
 /// Mermaid usa `mermaid.sty`, gli altri `o2l_diagrams.tex`: stessa convenzione di nomi.
 const DIAGRAM_SOURCES: [(&str, &str); 3] =
-    [("mmd", "mermaid"), ("dot", "dot"), ("puml", "plantuml")];
+    [("mmd", "mermaid-fit"), ("dot", "dot"), ("puml", "plantuml")];
 
 /// Dopo la build: elimina i PDF (e gli SVG intermedi di PlantUML) dei diagrammi che
 /// non corrispondono più a nessun sorgente (diagrammi modificati o rimossi).
@@ -195,7 +195,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         fs::write(d.join("mermaid-0.mmd"), "graph TD; A-->B").unwrap();
-        let keep = format!("mermaid-{}.pdf", md5_hex(b"graph TD; A-->B"));
+        let keep = format!("mermaid-fit-{}.pdf", md5_hex(b"graph TD; A-->B"));
         fs::write(d.join(&keep), "pdf").unwrap();
         fs::write(d.join("mermaid-deadbeef.pdf"), "vecchio").unwrap();
         prune_mermaid(d);
@@ -237,7 +237,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         fs::write(d.join("mermaid-0.mmd"), "graph TD; A-->B").unwrap();
-        let upper = format!("mermaid-{}.pdf", md5_hex(b"graph TD; A-->B").to_uppercase());
+        let upper = format!("mermaid-fit-{}.pdf", md5_hex(b"graph TD; A-->B").to_uppercase());
         assert_ne!(
             upper,
             upper.to_lowercase(),

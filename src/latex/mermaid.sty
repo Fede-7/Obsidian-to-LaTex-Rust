@@ -3,7 +3,7 @@
 \ProvidesPackage{mermaid}[2026/11/30 Mermaid diagrams via mmdc, cache per contenuto]
 
 % Versione del porting Rust: il PDF di ogni diagramma e' nominato con l'MD5 del
-% sorgente (mermaid-<md5>.pdf) invece che con un contatore, cosi' una build
+% sorgente (mermaid-fit-<md5>.pdf (-fit: PDF ritagliato, i vecchi mermaid-<md5>.pdf erano a pagina intera)) invece che con un contatore, cosi' una build
 % successiva rigenera SOLO i diagrammi modificati e non c'e' rischio di PDF
 % vecchi. Il sorgente temporaneo resta mermaid-<contatore>.mmd.
 \RequirePackage{graphicx}
@@ -12,6 +12,7 @@
 \RequirePackage{pdftexcmds}
 
 \newcounter{mermaid}
+\newsavebox{\mermaid@box}
 \newcommand{\mermaid@input}{}
 \newcommand{\mermaid@output}{}
 \newcommand{\mermaid@hash}{}
@@ -28,16 +29,21 @@
   \endVerbatimOut
   \ifnum\ShellEscapeStatus=1\relax
     \edef\mermaid@hash{\pdf@filemdfivesum{\mermaid@input}}%
-    \edef\mermaid@output{\mermaid@directory/mermaid-\mermaid@hash.pdf}%
+    \edef\mermaid@output{\mermaid@directory/mermaid-fit-\mermaid@hash.pdf}%
     \IfFileExists{\mermaid@output}{}{%
-      \ShellEscape{"\ubmmdc" -i "\mermaid@input" -o "\mermaid@output" --quiet}%
+      \ShellEscape{"\ubmmdc" -i "\mermaid@input" -o "\mermaid@output" --pdfFit --quiet}%
     }%
     \IfFileExists{\mermaid@output}{%
-      \includegraphics[
-        width=\linewidth,
-        height=0.36\textheight,
-        keepaspectratio
-      ]{\mermaid@output}%
+      % il PDF e' ritagliato sul diagramma (--pdfFit): dimensioni naturali,
+      % ridotto solo se non entra nella riga o in 0.36 dell'altezza
+      \sbox\mermaid@box{\includegraphics{\mermaid@output}}%
+      \ifdim\wd\mermaid@box>\linewidth
+        \includegraphics[width=\linewidth,height=0.36\textheight,keepaspectratio]{\mermaid@output}%
+      \else\ifdim\ht\mermaid@box>0.36\textheight
+        \includegraphics[width=\linewidth,height=0.36\textheight,keepaspectratio]{\mermaid@output}%
+      \else
+        \usebox\mermaid@box
+      \fi\fi
     }{%
       \PackageError{mermaid}{mmdc did not create \mermaid@output}%
         {Check the Mermaid source and the mmdc installation.}%
