@@ -149,9 +149,11 @@ $$
 \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 $$
 
-## Diagrammi Mermaid
+## Diagrammi
 
-Il blocco `mermaid` produce un PDF del diagramma, ridimensionato alla riga.
+Ogni diagramma è un blocco di codice con la lingua giusta e diventa un PDF ridimensionato alla riga. Qui un esempio per tipo; le raccolte complete sono nei documenti *Mermaid* e *Diagrammi*.
+
+Mermaid (`mermaid`):
 
 ```mermaid
 flowchart LR
@@ -161,19 +163,7 @@ flowchart LR
     C --> E((PDF))
 ```
 
-```mermaid
-sequenceDiagram
-    participant U as Utente
-    participant O as o2l
-    U->>O: build A4
-    O-->>U: main-A4.pdf
-```
-
-Per tutti i tipi di diagramma Mermaid (classi, stati, ER, Gantt, torta, mappa mentale, git graph) vedi il documento *Mermaid*.
-
-## Altri diagrammi
-
-Graphviz, PlantUML e TikZ si scrivono come blocchi di codice con la lingua giusta.
+Graphviz (`dot`):
 
 ```dot
 digraph g {
@@ -183,17 +173,19 @@ digraph g {
 }
 ```
 
+PlantUML (`plantuml`, senza `@startuml`):
+
 ```plantuml
 actor Studente
 Studente -> o2l : compila
 o2l --> Studente : PDF
 ```
 
+TikZ (`tikz`, senza `tikzpicture`):
+
 ```tikz
-\begin{tikzpicture}
-  \draw[-{Stealth}] (0,0) -- (3,0) node[right] {$x$};
-  \draw[blue, domain=0:2.8, smooth] plot (\x, {0.2*\x*\x});
-\end{tikzpicture}
+\draw[-{Stealth}] (0,0) -- (3,0) node[right] {$x$};
+\draw[blue, domain=0:2.8, smooth] plot (\x, {0.2*\x*\x});
 ```
 
 Grafici 3D con pgfplots: un blocco che inizia con `\begin{axis}` viene racchiuso da solo in `tikzpicture`.
@@ -204,5 +196,3 @@ Grafici 3D con pgfplots: un blocco che inizia con `\begin{axis}` viene racchiuso
   \addplot3[surf, domain=0:360, y domain=0:360, samples=36] {sin(x)*sin(y)};
 \end{axis}
 ```
-
-Per il catalogo completo degli esempi (anche grafici a maglia e onde in 3D) vedi il documento *Diagrammi*.

@@ -25,7 +25,7 @@ for t in pandoc lualatex mmdc pdfinfo pdftotext pdftoppm python3; do need $t; do
 
 echo "== Preparazione in $W"
 rm -rf "$W/A" "$W/B" "$W/vault"; mkdir -p "$W/A" "$W/B" "$W/vault"
-cp "$REPO/Obsidian-folder-example/Example.md" "$W/vault/"
+cp "$REPO/tests/fixtures/Example.md" "$W/vault/"
 # ==evidenziato== e' un'estensione del porting: l'originale lo lascia come testo. Per il confronto
 # lo si toglie dalla nota (vale per entrambe le parti); il comportamento e' coperto dai test unitari.
 sed -i -E 's/==([^=]+)==/\1/g' "$W/vault/Example.md"
@@ -35,6 +35,11 @@ cp -r "$ORIG/." "$W/A/"; rm -rf "$W/A/.git"
 (cd "$REPO" && git ls-files | tar cf - -T -) | tar xf - -C "$W/B"
 cp -rn "$W/A/fonts/." "$W/B/src/fonts/" 2>/dev/null
 cp -rn "$W/A/sources/." "$W/B/media/cover/" 2>/dev/null
+# Il main.tex del porting elenca le note della cartella di esempio: per l'A/B serve solo Example.
+sed -i -e '/\\part\[/d' -e '/\\input{chapters/d' "$W/B/main.tex"
+sed -i 's|\\end{document}|  \\part[Output di esempio]{Esempio}\n  \\input{chapters/Example.tex}\n\\end{document}|' "$W/B/main.tex"
+# I titoli con spazio riservato (almeno due righe di testo) sono un'estensione: nel confronto si tolgono.
+sed -i '/\\preto\\/d' "$W/B/src/latex/o2l_layout.tex"
 # l'originale compila solo A4 e Screen: nella copia si abilitano anche gli altri due, se richiesti
 sed -i "s|    # B5J)        printf|    B5J)        printf|" "$W/A/build/build.sh"
 grep -q "Print2Up)" "$W/A/build/build.sh" || \
