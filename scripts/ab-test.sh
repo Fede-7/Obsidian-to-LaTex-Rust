@@ -26,6 +26,9 @@ for t in pandoc lualatex mmdc pdfinfo pdftotext pdftoppm python3; do need $t; do
 echo "== Preparazione in $W"
 rm -rf "$W/A" "$W/B" "$W/vault"; mkdir -p "$W/A" "$W/B" "$W/vault"
 cp "$REPO/Obsidian-folder-example/Example.md" "$W/vault/"
+# ==evidenziato== e' un'estensione del porting: l'originale lo lascia come testo. Per il confronto
+# lo si toglie dalla nota (vale per entrambe le parti); il comportamento e' coperto dai test unitari.
+sed -i -E 's/==([^=]+)==/\1/g' "$W/vault/Example.md"
 cp -r "$ORIG/." "$W/A/"; rm -rf "$W/A/.git"
 (cd "$REPO" && git ls-files | tar cf - -T -) | tar xf - -C "$W/B"
 cp -rn "$W/A/fonts/." "$W/B/src/fonts/" 2>/dev/null
