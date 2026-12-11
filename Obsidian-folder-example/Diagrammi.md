@@ -101,6 +101,50 @@ rectangle Appunti {
 \foreach \i in {0,...,24} { \node[draw, minimum size=7mm] at (\i*0.9,0) {\i}; }
 ```
 
+## Grafici 3D e funzioni (pgfplots)
+
+Oltre a TikZ è disponibile pgfplots: un blocco che inizia con `\begin{axis}` viene racchiuso da solo in `tikzpicture`.
+
+### Superficie 3D
+```tikz
+\begin{axis}[title={$f(x,y)=\sin(x)\,\sin(y)$}, xlabel=$x$, ylabel=$y$,
+  xtick={0,90,...,360}, ytick={0,90,...,360}, colormap/jet, view={-30}{35}]
+  \addplot3[surf, domain=0:360, y domain=0:360, samples=36] {sin(x)*sin(y)};
+\end{axis}
+```
+
+### Superficie a maglia
+```tikz
+\begin{axis}[view={-35}{30}, xlabel=$x$, ylabel=$y$, zlabel=$z$, colormap/cool]
+  \addplot3[mesh, domain=-6:6, y domain=-6:6, samples=26]
+    {8*sin(deg(sqrt(x^2+y^2)))/(sqrt(x^2+y^2)+0.8)};
+\end{axis}
+```
+
+### Funzione in 2D
+```tikz
+\begin{axis}[xlabel=$x$, ylabel=$y$, grid=major, width=8cm, height=5cm]
+  \addplot[blue, thick, domain=-3:3, samples=60] {x^2 - 2};
+  \addplot[red, thick, domain=-3:3, samples=60] {2*x + 1};
+\end{axis}
+```
+
+### Onda in 3D (tikz-3dplot)
+```tikz
+\tdplotsetmaincoords{70}{120}
+\begin{tikzpicture}[tdplot_main_coords, scale=0.75]
+  \draw[->] (0,0,0) -- (9,0,0) node[right] {$x$};
+  \draw[->] (0,0,0) -- (0,2.5,0) node[above] {$y$};
+  \draw[->] (0,0,0) -- (0,0,2.5) node[above] {$z$};
+  \draw[thick, blue, domain=0:8.5, samples=80, smooth, variable=\t]
+    plot ({\t}, {1.6*sin(deg(\t*1.2))}, 0);
+  \draw[thick, red, domain=0:8.5, samples=80, smooth, variable=\t]
+    plot ({\t}, 0, {1.6*sin(deg(\t*1.2))});
+  \node[blue] at (4.5,2.2,0) {campo elettrico};
+  \node[red] at (4.5,0,2.4) {campo magnetico};
+\end{tikzpicture}
+```
+
 ## Nei contesti
 
 ### In due colonne

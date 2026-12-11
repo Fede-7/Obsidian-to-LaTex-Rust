@@ -37,7 +37,7 @@ use crate::{
 const EMBEDDED_TEMPLATE: &str = include_str!("latex/md-to-tex.template");
 
 pub(crate) const MARKDOWN_FORMAT: &str =
-    "markdown+wikilinks_title_after_pipe-implicit_figures+lists_without_preceding_blankline";
+    "markdown+wikilinks_title_after_pipe-implicit_figures+lists_without_preceding_blankline+mark";
 
 // ============================================================
 //  Pre-elaborazione

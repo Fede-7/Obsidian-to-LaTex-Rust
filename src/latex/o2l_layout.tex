@@ -88,6 +88,18 @@
   \includegraphics[width=\ub@col@w,height=0.45\textheight,keepaspectratio]{#2}%
   \par\endgroup}
 
+%% ------------------------------------------------------------
+%%  Evidenziato ==testo== (Pandoc, estensione mark -> \hl{...}), con soul.
+%%  Giallo tenue, come l'evidenziatore di Obsidian; il testo resta nero.
+%% ------------------------------------------------------------
+% soul ridefinisce \st (barrato), che la classe usa come alias di \sout (ulem) per ~~testo~~
+\let\ub@st\st
+\let\st\undefined
+\RequirePackage{soul}
+\let\st\ub@st
+\definecolor{ubhighlight}{HTML}{FFF176}
+\sethlcolor{ubhighlight}
+
 \makeatother
 
 % Altri diagrammi (dot, plantuml, tikz)

@@ -71,6 +71,12 @@
     {rsvg-convert -f pdf -o "\ub@diag@out" "\ub@diag@out.svg"}%
 }
 
+% Grafici 3D e funzioni: pgfplots (axis, \addplot3[surf]) e tikz-3dplot (\tdplotsetmaincoords)
+\RequirePackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\RequirePackage{tikz-3dplot}
+\usetikzlibrary{3d, perspective, patterns, shadings, intersections}
+
 % TikZ: disegnato direttamente da LaTeX; se e' piu' largo della riga si riduce
 \newsavebox{\ub@tikzbox}
 \newenvironment{ubtikz}{%

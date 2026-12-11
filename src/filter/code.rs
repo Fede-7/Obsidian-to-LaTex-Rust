@@ -105,6 +105,22 @@ pub(super) fn diagram_env(fence: &str) -> Option<&'static str> {
     }
 }
 
+/// Un blocco TikZ va racchiuso in `tikzpicture` se non lo contiene già e il primo
+/// ambiente che incontra non è autonomo: nessun ambiente, un grafico pgfplots
+/// (`axis`, `groupplot`) o un `scope`. Altri ambienti (`tikzcd`, `forest`, …) restano com'è.
+fn tikz_needs_picture(body: &str) -> bool {
+    let Some(start) = body.find("\\begin{") else {
+        return true;
+    };
+    let name = body[start + 7..].split('}').next().unwrap_or("");
+    name != "tikzpicture"
+        && (name.ends_with("axis")
+            || matches!(
+                name,
+                "groupplot" | "scope" | "pgfonlayer" | "pgfinterruptboundingbox"
+            ))
+}
+
 /// LaTeX di un diagramma, oppure `None` se `fence` non è un diagramma.
 ///
 /// PlantUML senza `@startuml` e TikZ senza ambiente vengono completati, così nelle
@@ -115,7 +131,7 @@ pub(super) fn diagram_latex(fence: &str, body: &str) -> Option<String> {
     let trimmed = body.trim_end_matches('\n');
     let body = match env {
         "ubplantuml" if !body.contains("@start") => format!("@startuml\n{trimmed}\n@enduml"),
-        "ubtikz" if !body.contains("\\begin{") => {
+        "ubtikz" if tikz_needs_picture(body) => {
             format!("\\begin{{tikzpicture}}\n{trimmed}\n\\end{{tikzpicture}}")
         }
         _ => body.to_string(),
@@ -253,5 +269,28 @@ mod tests {
         let custom = custom_languages(&doc);
         assert_eq!(custom.get("zig").map(String::as_str), Some("C"));
         assert_eq!(custom.get("foo").map(String::as_str), Some("bash"));
+    }
+
+    #[test]
+    fn tikz_is_wrapped_only_when_needed() {
+        let wrapped = |b: &str| {
+            diagram_latex("tikz", b)
+                .unwrap()
+                .contains("\\begin{tikzpicture}")
+        };
+        assert!(wrapped("\\draw (0,0) -- (1,1);"));
+        assert!(wrapped(
+            "\\begin{axis}\n\\addplot3[surf]{x*y};\n\\end{axis}"
+        ));
+        assert!(wrapped("\\begin{scope}\\draw (0,0);\\end{scope}"));
+        let full = "\\begin{tikzpicture}\\draw (0,0);\\end{tikzpicture}";
+        assert_eq!(
+            diagram_latex("tikz", full)
+                .unwrap()
+                .matches("tikzpicture")
+                .count(),
+            2
+        );
+        assert!(!wrapped("\\begin{tikzcd} A \\arrow[r] & B \\end{tikzcd}"));
     }
 }
