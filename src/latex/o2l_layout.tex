@@ -41,6 +41,17 @@
 \newcommand\ubtwocolsplit{\columnbreak}
 
 %% ------------------------------------------------------------
+%%  Esempi numerati: [!esempio] / [!example] -> box "Esempio <sezione>.<n>"
+%% ------------------------------------------------------------
+\newcounter{ubesempio}[section]
+\newenvironment{ubesempio}[1]{%
+  \refstepcounter{ubesempio}%
+  \begin{esempiobox}{\textbf{Esempio \thesection.\theubesempio}\ifblank{#1}{}{ --- #1}}%
+}{%
+  \end{esempiobox}%
+}
+
+%% ------------------------------------------------------------
 %%  Teoremi, lemmi, proposizioni, corollari e dimostrazioni
 %%  Callout [!teorema], [!lemma], [!proposizione], [!corollario], [!dimostrazione].
 %%  I risultati sono numerati per sezione con un contatore condiviso
@@ -59,7 +70,7 @@
 \newenvironment{ubproposizione}[1]{\ub@thmbegin{Proposizione}{#1}}{\ub@thmend}
 \newenvironment{ubcorollario}[1]{\ub@thmbegin{Corollario}{#1}}{\ub@thmend}
 \newenvironment{ubdimostrazione}[1]{%
-  \par\vspace{0.4em}\noindent\textit{Dimostrazione\ifblank{#1}{}{ (#1)}.}\ignorespaces
+  \par\vspace{0.4em}\noindent\textit{Dimostrazione\ifblank{#1}{}{ (#1)}.}\ \ignorespaces
 }{%
   \hfill$\blacksquare$\par\vspace{0.6em}%
 }
@@ -99,6 +110,19 @@
 \let\st\ub@st
 \definecolor{ubhighlight}{HTML}{FFF176}
 \sethlcolor{ubhighlight}
+
+%% Nessun titolo (livelli 1-6) resta solo in fondo a pagina: prima di ogni titolo si
+%% riserva lo spazio per il titolo stesso piu' due righe di testo. Ogni livello riserva
+%% anche lo spazio del titolo successivo, cosi' una catena di titoli passa insieme.
+%% Il \Needspace sta prima del comando (quindi prima dell'etichetta "Sezione x").
+\AtBeginDocument{%
+  \preto\chapter{\Needspace{9\baselineskip}}%
+  \preto\section{\Needspace{12\baselineskip}}%
+  \preto\subsection{\Needspace{6\baselineskip}}%
+  \preto\subsubsection{\Needspace{4\baselineskip}}%
+  \preto\paragraph{\Needspace{3\baselineskip}}%
+  \preto\subparagraph{\Needspace{3\baselineskip}}%
+}
 
 \makeatother
 

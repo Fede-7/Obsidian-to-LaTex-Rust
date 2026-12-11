@@ -122,7 +122,7 @@ pub fn display_name(key: &str) -> Option<&'static str> {
 /// Ambiente LaTeX per il tipo di callout Obsidian (`> [!tipo]`).
 pub fn callout_environment(kind: &str) -> Option<&'static str> {
     Some(match kind {
-        "esempio" | "example" => "esempiobox",
+        "esempio" | "example" => "ubesempio",
         "esercizio" | "exercise" => "esercizio",
         "note" | "info" | "tip" | "hint" | "success" | "question" | "faq" | "abstract"
         | "summary" | "tldr" => "infobox",

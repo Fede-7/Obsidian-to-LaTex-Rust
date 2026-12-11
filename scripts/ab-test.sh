@@ -29,6 +29,8 @@ cp "$REPO/Obsidian-folder-example/Example.md" "$W/vault/"
 # ==evidenziato== e' un'estensione del porting: l'originale lo lascia come testo. Per il confronto
 # lo si toglie dalla nota (vale per entrambe le parti); il comportamento e' coperto dai test unitari.
 sed -i -E 's/==([^=]+)==/\1/g' "$W/vault/Example.md"
+# Anche [!esempio]/[!example] ora sono numerati ("Esempio x.y"): l'originale li rende senza numero.
+sed -i -E 's/\[!(esempio|example)\]/[!info]/g' "$W/vault/Example.md"
 cp -r "$ORIG/." "$W/A/"; rm -rf "$W/A/.git"
 (cd "$REPO" && git ls-files | tar cf - -T -) | tar xf - -C "$W/B"
 cp -rn "$W/A/fonts/." "$W/B/src/fonts/" 2>/dev/null
