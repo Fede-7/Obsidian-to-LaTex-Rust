@@ -277,6 +277,11 @@ pub fn latex_fingerprint(
     add_tree(&mut hasher, &cfg.cover_dir, true, None, memo, &mut seen);
     add_tree(&mut hasher, &cfg.fonts_dir, true, None, memo, &mut seen);
     memo.retain(|key, _| seen.contains(key));
+    // l'ordine dei capitoli cambia il main generato: entra nell'impronta
+    if let Ok(order) = fs::read(cfg.project_dir.join("order.txt")) {
+        hasher.update(b"order.txt");
+        hasher.update(&order);
+    }
     hex(&hasher.finalize())
 }
 

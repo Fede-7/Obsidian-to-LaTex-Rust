@@ -88,7 +88,8 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     // file da compilare al posto di main.tex, e la sua chiave nell'impronta: il
     // contenuto generato dipende da main.tex e da chapters/, già nell'impronta
     // una build parziale (--only / --tag) usa il main generato con i soli capitoli scelti
-    let auto = opts.auto_chapters || !opts.select.is_empty();
+    let order_file = cfg.project_dir.join(auto_chapters::ORDER_FILE).is_file();
+    let auto = opts.auto_chapters || !opts.select.is_empty() || order_file;
     let (main, main_key) = if auto {
         (
             write_auto_main(cfg, &opts.select)?,
