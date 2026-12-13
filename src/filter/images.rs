@@ -3,10 +3,10 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{raw_inline, walk_pass};
-use crate::text::{node_type, strip_ws};
+use crate::text::{escape_latex, node_type, strip_ws};
 
 pub(super) static DIM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+)x(\d+)$").unwrap());
 
@@ -51,11 +51,15 @@ fn caption_text(caption: &[Value]) -> String {
     out
 }
 
-/// File e dimensioni (in px) di un'immagine Pandoc.
+/// File, dimensioni (in px), didascalia ed etichetta di un'immagine Pandoc.
 struct ImageSpec {
     src: String,
     width: Option<String>,
     height: Option<String>,
+    /// Testo del testo alternativo, se non è solo una dimensione.
+    caption: String,
+    /// Identificatore Pandoc (`{#fig:nome}`), usato come `\label`.
+    id: String,
 }
 
 /// La larghezza arriva dal titolo (wikilink Obsidian `![[img|230]]`) oppure
@@ -71,12 +75,31 @@ fn image_spec(node: &Value) -> Option<ImageSpec> {
     let src = webp_to_png(target.get(0).and_then(Value::as_str).unwrap_or(""));
     let title = target.get(1).and_then(Value::as_str).unwrap_or("");
 
-    let (width, height) =
-        match parse_dimensions(title).or_else(|| parse_dimensions(&caption_text(caption))) {
-            Some((w, h)) => (Some(w), h),
-            None => (None, None),
-        };
-    Some(ImageSpec { src, width, height })
+    let text = caption_text(caption);
+    let (width, height) = match parse_dimensions(title).or_else(|| parse_dimensions(&text)) {
+        Some((w, h)) => (Some(w), h),
+        None => (None, None),
+    };
+    // `![didascalia|200](img)`: la parte dopo `|` è la dimensione, non la didascalia;
+    // una didascalia che è solo una dimensione (`![230](img)`) non esiste
+    let caption = match text.split_once('|') {
+        _ if parse_dimensions(&text).is_some() => String::new(),
+        Some((before, _)) => before.trim().to_string(),
+        None => text.trim().to_string(),
+    };
+    let id = c
+        .get(0)
+        .and_then(|attr| attr.get(0))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Some(ImageSpec {
+        src,
+        width,
+        height,
+        caption,
+        id,
+    })
 }
 
 /// `Image` -> ambiente `figure` con `includegraphics`.
@@ -92,12 +115,58 @@ pub(super) fn image(node: &Value) -> Option<Vec<Value>> {
     }
     options.push("keepaspectratio".to_string());
 
-    Some(vec![raw_inline(format!(
-        "\\begin{{figure}}[H]\n\\centering\n\\includegraphics[{}]{{{}}}\n\\end{{figure}}",
+    // didascalia ed etichetta solo se presenti: `\label` serve ai riferimenti @fig:
+    let mut body = format!(
+        "\\centering\n\\includegraphics[{}]{{{}}}\n",
         options.join(", "),
         spec.src
+    );
+    if !spec.caption.is_empty() {
+        body.push_str(&format!("\\caption{{{}}}\n", escape_latex(&spec.caption)));
+    }
+    if spec.id.starts_with("fig:") {
+        body.push_str(&format!("\\label{{{}}}\n", spec.id));
+    }
+    Some(vec![raw_inline(format!(
+        "\\begin{{figure}}[H]\n{body}\\end{{figure}}"
     ))])
 }
+
+/// Riferimenti `@fig:nome` e `@tab:nome` (come nel progetto originale) -> `\ref`.
+/// Lavora sui nodi `Str`: il testo intorno al riferimento resta invariato.
+pub(super) fn crossref(node: &Value) -> Option<Vec<Value>> {
+    if node_type(node) != "Str" {
+        return None;
+    }
+    let text = node.get("c")?.as_str()?;
+    if !text.contains('@') {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut last = 0;
+    for m in REF_RE.captures_iter(text) {
+        let whole = m.get(0)?;
+        let kind = &m[1];
+        let label = format!("{kind}:{}", &m[2]);
+        let word = if kind == "fig" { "Figura" } else { "Tabella" };
+        if whole.start() > last {
+            out.push(json!({"t": "Str", "c": &text[last..whole.start()]}));
+        }
+        out.push(raw_inline(format!("{word}~\\ref{{{label}}}")));
+        last = whole.end();
+    }
+    if out.is_empty() {
+        return None;
+    }
+    if last < text.len() {
+        out.push(json!({"t": "Str", "c": &text[last..]}));
+    }
+    Some(out)
+}
+
+/// `@fig:nome` / `@tab:nome` (il nome: lettere, cifre, `_` e `-`).
+static REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"@(fig|tab):([A-Za-z0-9_-]+)").unwrap());
 
 /// `Image` dentro un contenitore (colonna, riquadro): niente `figure`, che LaTeX
 /// non ammette dentro un `minipage`/`tcolorbox` ("Not in outer par mode").
@@ -154,5 +223,26 @@ mod tests {
         let out = image(&img("alt", "")).unwrap();
         let tex = out[0]["c"][1].as_str().unwrap();
         assert!(tex.contains("[keepaspectratio]"), "{tex}");
+    }
+
+    #[test]
+    fn figure_gets_caption_and_label_from_identifier() {
+        let img = json!({"t":"Image","c":[["fig:uno",[],[]],[{"t":"Str","c":"Un 50% test"}],["a.png",""]]});
+        let out = image(&img).unwrap();
+        let tex = out[0]["c"][1].as_str().unwrap();
+        assert!(tex.contains("\\caption{Un 50\\% test}"), "{tex}");
+        assert!(tex.contains("\\label{fig:uno}"), "{tex}");
+    }
+
+    #[test]
+    fn crossrefs_split_the_text_around_the_reference() {
+        let node = json!({"t":"Str","c":"Vedi @fig:uno."});
+        let out = crossref(&node).unwrap();
+        assert_eq!(out[0], json!({"t":"Str","c":"Vedi "}));
+        assert_eq!(out[1]["c"][1], "Figura~\\ref{fig:uno}");
+        assert_eq!(out[2], json!({"t":"Str","c":"."}));
+        let tab = crossref(&json!({"t":"Str","c":"@tab:dati"})).unwrap();
+        assert_eq!(tab[0]["c"][1], "Tabella~\\ref{tab:dati}");
+        assert!(crossref(&json!({"t":"Str","c":"nessun riferimento"})).is_none());
     }
 }

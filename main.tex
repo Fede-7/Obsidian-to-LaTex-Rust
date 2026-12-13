@@ -21,6 +21,9 @@
 
   \tableofcontents
 
+  % elenchi di figure e tabelle: o2l li scrive solo se ci sono didascalie
+  \IfFileExists{\ubauxdir o2l_lists.tex}{\input{\ubauxdir o2l_lists.tex}}{}
+
   \part[Guida]{Guida alla sintassi}
   \input{chapters/Guida alla sintassi.tex}
 

@@ -1,8 +1,17 @@
 //! Compilazione LaTeX: input del documento, passate di LuaLaTeX, log d'errore.
 
-use std::{env, ffi::OsString, fs, path::Path, process::Command, time::Duration};
+use std::{
+    env,
+    ffi::OsString,
+    fs,
+    path::Path,
+    process::Command,
+    sync::LazyLock,
+    time::Duration,
+};
 
 use anyhow::{bail, Context, Result};
+use regex::Regex;
 use tracing::{debug, info, warn};
 
 use super::{mermaid::prune_mermaid, mermaid_format_dir, paper_spec};
@@ -18,15 +27,24 @@ const AUX_EXTENSIONS: [&str; 6] = ["aux", "toc", "lof", "lot", "out", "bbl"];
 //  Compilazione
 // ============================================================
 
-fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str, draft: bool) -> String {
+fn latex_input(
+    cfg: &Config,
+    paper: &str,
+    mermaid_dir: &Path,
+    main: &str,
+    draft: bool,
+    workdir: &Path,
+) -> String {
     // Le cartelle arrivano alla classe come macro (\ubfontdir, \ubimgdir, ...):
     // il LaTeX usa i path del .env senza doverli scrivere nel .cls.
     // Le estensioni del porting (o2l_layout.tex) si caricano all'inizio del
     // documento, così la classe resta identica a quella originale.
     let draft_flag = if draft { "\\def\\ubdraft{1}" } else { "" };
+    // cartella degli ausiliari (dove stanno .lof/.lot e o2l_lists.tex)
+    let auxdir = format!("{}/", workdir.display());
     format!(
         "\\AtBeginDocument{{\\IfFileExists{{o2l_layout.tex}}{{\\input{{o2l_layout.tex}}}}{{}}}}\
-         {draft_flag}\\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
+         {draft_flag}\\def\\ubauxdir{{{auxdir}}}\\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
          \\def\\ubsrcdir{{{sources}/}}\\def\\ubmermaiddir{{{mermaid}}}\\def\\ubmmdc{{{mmdc}}}\\input{{{main}}}",
         fonts = cfg.fonts_dir.display(),
         images = cfg.images_dir.display(),
@@ -37,6 +55,7 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str, draft:
             .display(),
         main = main,
         draft_flag = draft_flag,
+        auxdir = auxdir,
     )
 }
 
@@ -164,6 +183,46 @@ fn run_biber(cfg: &Config, workdir: &Path, path_env: &OsString, timeout: Duratio
     }
 }
 
+/// Quante figure e tabelle con didascalia ci sono nei capitoli: LaTeX scrive il
+/// file degli elenchi solo se `\listoffigures` è già nel documento, quindi il
+/// conteggio si fa prima, sui sorgenti `.tex` dei capitoli.
+fn count_captions(chapters: &Path) -> (usize, usize) {
+    static FIG: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)\\begin\{figure\}.*?\\end\{figure\}").unwrap());
+    static TAB: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)\\begin\{xltabular\}.*?\\end\{xltabular\}").unwrap());
+    let Ok(entries) = fs::read_dir(chapters) else {
+        return (0, 0);
+    };
+    let (mut figs, mut tabs) = (0, 0);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "tex") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        figs += FIG.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
+        tabs += TAB.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
+    }
+    (figs, tabs)
+}
+
+/// Scrive `o2l_lists.tex`, letto dal documento dopo il sommario: contiene
+/// `\listoffigures` e `\listoftables` solo se ci sono didascalie.
+fn write_lists(workdir: &Path, chapters: &Path) -> Result<()> {
+    let (figs, tabs) = count_captions(chapters);
+    let mut body = String::new();
+    if figs > 0 {
+        body.push_str("\\listoffigures\n");
+    }
+    if tabs > 0 {
+        body.push_str("\\listoftables\n");
+    }
+    fs::write(workdir.join("o2l_lists.tex"), body).context("impossibile scrivere o2l_lists.tex")
+}
+
 pub(super) fn compile_format(
     cfg: &Config,
     fmt: &str,
@@ -175,7 +234,7 @@ pub(super) fn compile_format(
     let paper = paper_spec(fmt).expect("formato già validato");
     let workdir = cfg.cache_dir.join("build").join(fmt);
     let mermaid_dir = mermaid_format_dir(cfg, fmt);
-    let tex_input = latex_input(cfg, paper, &mermaid_dir, main, draft);
+    let tex_input = latex_input(cfg, paper, &mermaid_dir, main, draft, &workdir);
 
     info!("\n=== Formato {fmt} ({paper}) ===");
 
@@ -186,6 +245,8 @@ pub(super) fn compile_format(
     // il pacchetto non rigenera un PDF già presente con lo stesso nome, ma i nomi
     // dipendono dal contenuto: si ripuliscono solo i sorgenti temporanei
     remove_ext(&mermaid_dir, "mmd");
+
+    write_lists(&workdir, &cfg.chapters_dir)?;
 
     let mut previous = String::new();
     for pass in 1..=MAX_PASSES {
@@ -257,9 +318,11 @@ mod tests {
     fn latex_input_loads_layout_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = Config::load(dir.path(), false).unwrap();
-        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", false);
+        let wd = Path::new("cache/build/A4");
+        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", false, wd);
+        assert!(s.contains("\\def\\ubauxdir{cache/build/A4/}"));
         assert!(!s.contains("ubdraft"));
-        let d = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", true);
+        let d = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", true, wd);
         assert!(d.contains("\\def\\ubdraft{1}"));
         assert!(s.starts_with("\\AtBeginDocument{\\IfFileExists{o2l_layout.tex}"));
         assert!(s.contains("\\def\\ubpaper{a4paper}"));

@@ -173,6 +173,18 @@ Le colonne non si spezzano tra due pagine (sono minipage): LaTeX le sposta inter
 
 Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
 
+## Figure, riferimenti, elenchi, bozza, ordine
+
+**Figure con didascalia.** `![Didascalia|200](immagine.png){#fig:nome}`: la parte prima di `|` è la didascalia, dopo `|` la larghezza in px; `{#fig:nome}` dà l'etichetta. Le immagini senza didascalia restano senza `\caption`.
+
+**Riferimenti.** `@fig:nome` diventa "Figura N", `@tab:nome` diventa "Tabella N" (la tabella si etichetta con `Table: Didascalia {#tab:nome}`).
+
+**Elenchi.** `\listoffigures` e `\listoftables` compaiono solo se nei capitoli ci sono didascalie. Il `main.tex` dell'esempio contiene già la riga `\IfFileExists{\ubauxdir o2l_lists.tex}{\input{\ubauxdir o2l_lists.tex}}{}` dopo `\tableofcontents`: se la sposti o la togli, sposti o togli gli elenchi.
+
+**Bozza.** `o2l build --draft` aggiunge numeri di riga e la filigrana "BOZZA" e produce `pdf/main-<formato>-bozza.pdf`; la versione finale non cambia.
+
+**Ordine dei capitoli.** Se nella radice c'è `order.txt` (un nome per riga, con o senza `.md`, `#` per i commenti), i capitoli seguono il suo ordine; gli altri vengono dopo in ordine alfabetico. Con `order.txt` la modalità "capitoli automatici" è attiva e `main.tex` non viene usato per l'elenco dei capitoli.
+
 ## Bibliografia
 
 Metti un file `refs.bib` (BibTeX/BibLaTeX) nella radice del progetto e cita nelle note con la sintassi di Pandoc:
