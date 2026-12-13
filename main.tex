@@ -46,6 +46,8 @@
 
   % elenchi di figure e tabelle: o2l li scrive solo se ci sono didascalie
   \IfFileExists{\ubauxdir o2l_lists.tex}{\input{\ubauxdir o2l_lists.tex}}{}
+  % elenco delle abbreviazioni (acronyms.txt): dopo gli elenchi, prima del testo
+  \IfFileExists{\ubauxdir o2l_acronyms.tex}{\input{\ubauxdir o2l_acronyms.tex}}{}
 
   \part[Guida]{Guida alla sintassi}
   \input{chapters/Guida alla sintassi.tex}

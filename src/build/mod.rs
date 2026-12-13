@@ -20,6 +20,7 @@ use crate::{
 
 mod auto_chapters;
 mod figures;
+mod acronyms;
 mod latex;
 mod metadata;
 mod mermaid;
