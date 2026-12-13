@@ -201,6 +201,8 @@ abstract: Un riassunto di una riga.
 
 **Elenco delle abbreviazioni.** Nella radice un file `acronyms.txt` con una voce per riga, `SIGLA = descrizione` (`#` per i commenti). Viene stampato come capitolo non numerato dopo il sommario e gli elenchi. Le sigle non vengono sostituite nel testo: l'elenco è solo una tabella.
 
+**Indice analitico.** Scrivi `\index{termine}` direttamente nel Markdown (dopo il termine, senza spazi prima). Se il documento ha voci, `o2l` esegue `makeindex` dopo la prima passata e stampa l'indice in fondo al documento. Senza `makeindex` installato la build prosegue con un avviso e senza indice. Su Debian/Ubuntu: `sudo apt install texlive-binaries` (già incluso nei pacchetti TeX completi).
+
 ## Bibliografia
 
 Metti un file `refs.bib` (BibTeX/BibLaTeX) nella radice del progetto e cita nelle note con la sintassi di Pandoc:

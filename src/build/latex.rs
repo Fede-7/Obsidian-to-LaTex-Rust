@@ -21,7 +21,7 @@ use crate::{cache::sha256_hex, config::Config, proc};
 const MAX_PASSES: usize = 4;
 
 /// Estensioni dei file ausiliari che devono stabilizzarsi.
-const AUX_EXTENSIONS: [&str; 6] = ["aux", "toc", "lof", "lot", "out", "bbl"];
+const AUX_EXTENSIONS: [&str; 8] = ["aux", "toc", "lof", "lot", "out", "bbl", "idx", "ind"];
 
 // ============================================================
 //  Compilazione
@@ -153,6 +153,32 @@ fn lualatex(
     Ok(())
 }
 
+/// Esegue `makeindex` quando LaTeX ha scritto `main.idx` (cioè il documento usa
+/// `\index{...}`): produce `main.ind`, letto dal `main.tex` al posto del `\printindex`.
+/// Senza `makeindex` si avvisa e si prosegue.
+fn run_makeindex(workdir: &Path, path_env: &OsString, timeout: Duration) {
+    if !workdir.join("main.idx").is_file() {
+        return;
+    }
+    let Ok(bin) = which::which("makeindex") else {
+        warn!("il documento usa \\index ma `makeindex` non è installato: l'indice non sarà stampato");
+        return;
+    };
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(workdir)
+        .env("PATH", path_env)
+        .args(["-o", "main.ind", "main.idx"]);
+    match proc::run(cmd, None, Some(timeout)) {
+        Ok(out) if out.status.success() => debug!("makeindex eseguito"),
+        Ok(out) => warn!(
+            "makeindex è terminato con {}:\n{}",
+            out.status,
+            proc::tail_lines(&out.stderr_text(), 10)
+        ),
+        Err(e) => warn!("makeindex non eseguito: {e}"),
+    }
+}
+
 /// Esegue biber quando esiste `refs.bib` e LaTeX ha prodotto `main.bcf`.
 /// Se biber manca o fallisce si avvisa e si prosegue: il PDF viene prodotto
 /// comunque, con le citazioni non risolte.
@@ -256,6 +282,7 @@ pub(super) fn compile_format(
         lualatex(cfg, &workdir, &tex_input, path_env, timeout, fmt)?;
         if pass == 1 {
             run_biber(cfg, &workdir, path_env, timeout);
+            run_makeindex(&workdir, path_env, timeout);
         }
         let digest = aux_digest(&workdir);
         if digest == previous {

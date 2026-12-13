@@ -3,6 +3,8 @@
 \documentclass[codelight]{unina_doc_class}
 
 \usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\usepackage{makeidx}
+\makeindex
 \IfFileExists{refs.bib}{\addbibresource{refs.bib}}{}
 
 \gdef\documentUniversity{Università di ...}
@@ -57,5 +59,8 @@
   \input{chapters/Diagrammi.tex}
 
   \IfFileExists{refs.bib}{\printbibliography}{}
+
+  % indice analitico: \index{termine} nelle note; makeindex produce main.ind
+  \IfFileExists{\ubauxdir main.ind}{\clearpage\input{\ubauxdir main.ind}}{}
 
 \end{document}
