@@ -1,8 +1,17 @@
 //! Compilazione LaTeX: input del documento, passate di LuaLaTeX, log d'errore.
 
-use std::{env, ffi::OsString, fs, path::Path, process::Command, time::Duration};
+use std::{
+    env,
+    ffi::OsString,
+    fs,
+    path::Path,
+    process::Command,
+    sync::LazyLock,
+    time::Duration,
+};
 
 use anyhow::{bail, Context, Result};
+use regex::Regex;
 use tracing::{debug, info, warn};
 
 use super::{mermaid::prune_mermaid, mermaid_format_dir, paper_spec};
@@ -12,20 +21,30 @@ use crate::{cache::sha256_hex, config::Config, proc};
 const MAX_PASSES: usize = 4;
 
 /// Estensioni dei file ausiliari che devono stabilizzarsi.
-const AUX_EXTENSIONS: [&str; 5] = ["aux", "toc", "lof", "lot", "out"];
+const AUX_EXTENSIONS: [&str; 8] = ["aux", "toc", "lof", "lot", "out", "bbl", "idx", "ind"];
 
 // ============================================================
 //  Compilazione
 // ============================================================
 
-fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> String {
+fn latex_input(
+    cfg: &Config,
+    paper: &str,
+    mermaid_dir: &Path,
+    main: &str,
+    draft: bool,
+    workdir: &Path,
+) -> String {
     // Le cartelle arrivano alla classe come macro (\ubfontdir, \ubimgdir, ...):
     // il LaTeX usa i path del .env senza doverli scrivere nel .cls.
     // Le estensioni del porting (o2l_layout.tex) si caricano all'inizio del
     // documento, così la classe resta identica a quella originale.
+    let draft_flag = if draft { "\\def\\ubdraft{1}" } else { "" };
+    // cartella degli ausiliari (dove stanno .lof/.lot e o2l_lists.tex)
+    let auxdir = format!("{}/", workdir.display());
     format!(
         "\\AtBeginDocument{{\\IfFileExists{{o2l_layout.tex}}{{\\input{{o2l_layout.tex}}}}{{}}}}\
-         \\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
+         {draft_flag}\\def\\ubauxdir{{{auxdir}}}\\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
          \\def\\ubsrcdir{{{sources}/}}\\def\\ubmermaiddir{{{mermaid}}}\\def\\ubmmdc{{{mmdc}}}\\input{{{main}}}",
         fonts = cfg.fonts_dir.display(),
         images = cfg.images_dir.display(),
@@ -35,6 +54,8 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> Str
             .unwrap_or_else(|| cfg.assets_dir.join("node_modules/.bin/mmdc"))
             .display(),
         main = main,
+        draft_flag = draft_flag,
+        auxdir = auxdir,
     )
 }
 
@@ -132,17 +153,114 @@ fn lualatex(
     Ok(())
 }
 
+/// Esegue `makeindex` quando LaTeX ha scritto `main.idx` (cioè il documento usa
+/// `\index{...}`): produce `main.ind`, letto dal `main.tex` al posto del `\printindex`.
+/// Senza `makeindex` si avvisa e si prosegue.
+fn run_makeindex(workdir: &Path, path_env: &OsString, timeout: Duration) {
+    if !workdir.join("main.idx").is_file() {
+        return;
+    }
+    let Ok(bin) = which::which("makeindex") else {
+        warn!("il documento usa \\index ma `makeindex` non è installato: l'indice non sarà stampato");
+        return;
+    };
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(workdir)
+        .env("PATH", path_env)
+        .args(["-o", "main.ind", "main.idx"]);
+    match proc::run(cmd, None, Some(timeout)) {
+        Ok(out) if out.status.success() => debug!("makeindex eseguito"),
+        Ok(out) => warn!(
+            "makeindex è terminato con {}:\n{}",
+            out.status,
+            proc::tail_lines(&out.stderr_text(), 10)
+        ),
+        Err(e) => warn!("makeindex non eseguito: {e}"),
+    }
+}
+
+/// Esegue biber quando esiste `refs.bib` e LaTeX ha prodotto `main.bcf`.
+/// Se biber manca o fallisce si avvisa e si prosegue: il PDF viene prodotto
+/// comunque, con le citazioni non risolte.
+fn run_biber(cfg: &Config, workdir: &Path, path_env: &OsString, timeout: Duration) {
+    if !cfg.project_dir.join("refs.bib").is_file() || !workdir.join("main.bcf").is_file() {
+        return;
+    }
+    let Ok(bin) = which::which("biber") else {
+        warn!("refs.bib presente ma `biber` non è installato: la bibliografia non sarà risolta");
+        return;
+    };
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(&cfg.project_dir)
+        .env("PATH", path_env)
+        .arg("--input-directory")
+        .arg(workdir)
+        .arg("--output-directory")
+        .arg(workdir)
+        .arg("main");
+    match proc::run(cmd, None, Some(timeout)) {
+        Ok(out) if out.status.success() => debug!("biber eseguito"),
+        Ok(out) => warn!(
+            "biber è terminato con {}:\n{}",
+            out.status,
+            proc::tail_lines(&out.stderr_text(), 10)
+        ),
+        Err(e) => warn!("biber non eseguito: {e}"),
+    }
+}
+
+/// Quante figure e tabelle con didascalia ci sono nei capitoli: LaTeX scrive il
+/// file degli elenchi solo se `\listoffigures` è già nel documento, quindi il
+/// conteggio si fa prima, sui sorgenti `.tex` dei capitoli.
+fn count_captions(chapters: &Path) -> (usize, usize) {
+    static FIG: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)\\begin\{figure\}.*?\\end\{figure\}").unwrap());
+    static TAB: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)\\begin\{xltabular\}.*?\\end\{xltabular\}").unwrap());
+    let Ok(entries) = fs::read_dir(chapters) else {
+        return (0, 0);
+    };
+    let (mut figs, mut tabs) = (0, 0);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "tex") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        figs += FIG.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
+        tabs += TAB.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
+    }
+    (figs, tabs)
+}
+
+/// Scrive `o2l_lists.tex`, letto dal documento dopo il sommario: contiene
+/// `\listoffigures` e `\listoftables` solo se ci sono didascalie.
+fn write_lists(workdir: &Path, chapters: &Path) -> Result<()> {
+    let (figs, tabs) = count_captions(chapters);
+    let mut body = String::new();
+    if figs > 0 {
+        body.push_str("\\listoffigures\n");
+    }
+    if tabs > 0 {
+        body.push_str("\\listoftables\n");
+    }
+    fs::write(workdir.join("o2l_lists.tex"), body).context("impossibile scrivere o2l_lists.tex")
+}
+
 pub(super) fn compile_format(
     cfg: &Config,
     fmt: &str,
     path_env: &OsString,
     timeout: Duration,
     main: &str,
+    draft: bool,
 ) -> Result<()> {
     let paper = paper_spec(fmt).expect("formato già validato");
     let workdir = cfg.cache_dir.join("build").join(fmt);
     let mermaid_dir = mermaid_format_dir(cfg, fmt);
-    let tex_input = latex_input(cfg, paper, &mermaid_dir, main);
+    let tex_input = latex_input(cfg, paper, &mermaid_dir, main, draft, &workdir);
 
     info!("\n=== Formato {fmt} ({paper}) ===");
 
@@ -150,14 +268,22 @@ pub(super) fn compile_format(
     let _ = fs::remove_dir_all(&workdir);
     fs::create_dir_all(&workdir)?;
     fs::create_dir_all(&mermaid_dir)?;
+    super::metadata::write_metadata(&cfg.project_dir, &workdir)?;
+    super::acronyms::write_acronyms(&cfg.project_dir, &workdir)?;
     // il pacchetto non rigenera un PDF già presente con lo stesso nome, ma i nomi
     // dipendono dal contenuto: si ripuliscono solo i sorgenti temporanei
     remove_ext(&mermaid_dir, "mmd");
+
+    write_lists(&workdir, &cfg.chapters_dir)?;
 
     let mut previous = String::new();
     for pass in 1..=MAX_PASSES {
         debug!("passata {pass}");
         lualatex(cfg, &workdir, &tex_input, path_env, timeout, fmt)?;
+        if pass == 1 {
+            run_biber(cfg, &workdir, path_env, timeout);
+            run_makeindex(&workdir, path_env, timeout);
+        }
         let digest = aux_digest(&workdir);
         if digest == previous {
             debug!("riferimenti stabili dopo {pass} passate");
@@ -176,7 +302,7 @@ pub(super) fn compile_format(
     fs::create_dir_all(&cfg.pdf_dir)?;
     fs::copy(
         workdir.join("main.pdf"),
-        cfg.pdf_dir.join(format!("main-{fmt}.pdf")),
+        cfg.pdf_dir.join(format!("{}.pdf", super::options::output_name(fmt, draft))),
     )
     .context("lualatex non ha prodotto main.pdf")?;
     Ok(())
@@ -221,7 +347,12 @@ mod tests {
     fn latex_input_loads_layout_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = Config::load(dir.path(), false).unwrap();
-        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex");
+        let wd = Path::new("cache/build/A4");
+        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", false, wd);
+        assert!(s.contains("\\def\\ubauxdir{cache/build/A4/}"));
+        assert!(!s.contains("ubdraft"));
+        let d = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", true, wd);
+        assert!(d.contains("\\def\\ubdraft{1}"));
         assert!(s.starts_with("\\AtBeginDocument{\\IfFileExists{o2l_layout.tex}"));
         assert!(s.contains("\\def\\ubpaper{a4paper}"));
         assert!(s.contains("\\def\\ubmermaiddir{m/A4}"));

@@ -277,6 +277,21 @@ pub fn latex_fingerprint(
     add_tree(&mut hasher, &cfg.cover_dir, true, None, memo, &mut seen);
     add_tree(&mut hasher, &cfg.fonts_dir, true, None, memo, &mut seen);
     memo.retain(|key, _| seen.contains(key));
+    // l'ordine dei capitoli cambia il main generato: entra nell'impronta
+    if let Ok(order) = fs::read(cfg.project_dir.join("order.txt")) {
+        hasher.update(b"order.txt");
+        hasher.update(&order);
+    }
+    // l'elenco delle abbreviazioni dipende da acronyms.txt
+    if let Ok(acr) = fs::read(cfg.project_dir.join("acronyms.txt")) {
+        hasher.update(b"acronyms.txt");
+        hasher.update(&acr);
+    }
+    // il frontespizio dipende da metadata.yaml
+    if let Ok(meta) = fs::read(cfg.project_dir.join("metadata.yaml")) {
+        hasher.update(b"metadata.yaml");
+        hasher.update(&meta);
+    }
     hex(&hasher.finalize())
 }
 

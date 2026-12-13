@@ -22,6 +22,8 @@ pub struct BuildOptions {
     pub timeout: Duration,
     /// Ricrea anche i PDF dei formati invariati.
     pub force: bool,
+    /// Versione di lavoro: numeri di riga e filigrana "BOZZA"; PDF `-bozza`.
+    pub draft: bool,
     /// Include tutti i capitoli di `chapters/` invece dell'elenco di `main.tex`.
     pub auto_chapters: bool,
     /// Note da includere (nomi senza `.md`); se non vuoto la build è parziale
@@ -36,9 +38,19 @@ impl Default for BuildOptions {
             convert: ConvertOptions::default(),
             timeout: Duration::from_secs(600),
             force: false,
+            draft: false,
             auto_chapters: false,
             select: Vec::new(),
         }
+    }
+}
+
+/// Nome del PDF (senza estensione) di un formato, con il suffisso della bozza.
+pub fn output_name(format: &str, draft: bool) -> String {
+    if draft {
+        format!("main-{format}-bozza")
+    } else {
+        format!("main-{format}")
     }
 }
 

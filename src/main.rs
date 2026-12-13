@@ -87,6 +87,10 @@ enum Command {
         #[command(flatten)]
         convert: ConvertArgs,
 
+        /// Versione di lavoro: numeri di riga e filigrana BOZZA (PDF con suffisso -bozza)
+        #[arg(long)]
+        draft: bool,
+
         /// Dopo la build resta in attesa e ricompila a ogni modifica di note e file LaTeX
         #[arg(long)]
         watch: bool,
@@ -189,6 +193,7 @@ fn run(cli: Cli) -> Result<()> {
             formats,
             convert,
             watch,
+            draft,
             auto_chapters,
             tag,
         } => {
@@ -208,6 +213,7 @@ fn run(cli: Cli) -> Result<()> {
                 convert: convert_opts,
                 timeout: Duration::from_secs(convert.timeout),
                 force: convert.force,
+                draft,
                 auto_chapters,
                 select,
             };
@@ -349,7 +355,11 @@ fn md_to_tex(
     output: Option<PathBuf>,
     args: &ConvertArgs,
 ) -> Result<()> {
-    let converter = Converter::new(&cfg.assets_dir, Duration::from_secs(args.timeout))?;
+    let converter = Converter::new(
+        &cfg.assets_dir,
+        &cfg.project_dir,
+        Duration::from_secs(args.timeout),
+    )?;
     let input = input.unwrap_or_else(|| cfg.md_dir.clone());
 
     if input.is_dir() {

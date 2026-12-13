@@ -4,6 +4,11 @@
 //! l'opzione si includono invece tutti i `.tex` di `chapters/`, in ordine
 //! alfabetico, in un `main` generato nella cache: il `main.tex` dell'utente
 //! non viene modificato.
+//!
+//! Se nella radice esiste `order.txt`, l'ordine è quello del file (un nome per
+//! riga, con o senza `.md`; righe che iniziano con `#` sono commenti). I capitoli
+//! non elencati seguono in ordine alfabetico. In presenza di `order.txt` la
+//! modalità automatica è attiva anche senza `--auto-chapters`.
 
 use std::{fs, path::Path, sync::LazyLock};
 
@@ -26,7 +31,11 @@ pub(super) fn write_auto_main(cfg: &Config, select: &[String]) -> Result<String>
     let source_path = cfg.project_dir.join(&cfg.main_tex);
     let source = fs::read_to_string(&source_path)
         .with_context(|| format!("impossibile leggere {}", source_path.display()))?;
-    let chapters = select_chapters(chapter_names(&cfg.chapters_dir)?, select)
+    let order = match fs::read_to_string(cfg.project_dir.join(ORDER_FILE)) {
+        Ok(text) => parse_order(&text),
+        Err(_) => Vec::new(),
+    };
+    let chapters = select_chapters(chapter_names(&cfg.chapters_dir, &order)?, select)
         .with_context(|| format!("in {}", cfg.chapters_dir.display()))?;
     let generated = build_main(&source, &chapters)?;
 
@@ -37,8 +46,29 @@ pub(super) fn write_auto_main(cfg: &Config, select: &[String]) -> Result<String>
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// Nomi dei `.tex` di `chapters/` in ordine alfabetico.
-fn chapter_names(chapters: &Path) -> Result<Vec<String>> {
+/// File con l'ordine dei capitoli, nella radice del progetto.
+pub(crate) const ORDER_FILE: &str = "order.txt";
+
+/// Nomi (senza `.md`) nell'ordine di `order.txt`: righe vuote e commenti `#` ignorati,
+/// doppioni tenuti solo la prima volta.
+pub(crate) fn parse_order(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let name = line.strip_suffix(".md").unwrap_or(line).to_string();
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Nomi dei `.tex` di `chapters/`: prima quelli di `order` (nell'ordine dato,
+/// se esistono), poi gli altri in ordine alfabetico.
+fn chapter_names(chapters: &Path, order: &[String]) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(chapters)
         .with_context(|| format!("impossibile leggere {}", chapters.display()))?
@@ -54,7 +84,19 @@ fn chapter_names(chapters: &Path) -> Result<Vec<String>> {
         }
     }
     names.sort();
-    Ok(names)
+    let mut ordered: Vec<String> = Vec::new();
+    for name in order {
+        let file = format!("{name}.tex");
+        if let Some(found) = names.iter().find(|n| **n == file) {
+            ordered.push(found.clone());
+        }
+    }
+    for name in names {
+        if !ordered.contains(&name) {
+            ordered.push(name);
+        }
+    }
+    Ok(ordered)
 }
 
 /// Sceglie i capitoli (nomi `.tex`) in base alla selezione di note (nomi senza `.tex`).
@@ -168,5 +210,28 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("Nope"), "{err}");
+    }
+
+    #[test]
+    fn order_file_lists_names_with_or_without_md_and_skips_comments() {
+        let text = "# titolo\n\nBeta.md\nAlfa\n  \nBeta\n# Gamma\n";
+        assert_eq!(parse_order(text), vec!["Beta".to_string(), "Alfa".to_string()]);
+    }
+
+    #[test]
+    fn chapters_follow_order_then_the_rest_alphabetically() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["Alfa.tex", "Beta.tex", "Gamma.tex", "Delta.tex"] {
+            fs::write(dir.path().join(n), "x").unwrap();
+        }
+        let order = parse_order("Gamma\nBeta\nFantasma\n");
+        assert_eq!(
+            chapter_names(dir.path(), &order).unwrap(),
+            names(&["Gamma.tex", "Beta.tex", "Alfa.tex", "Delta.tex"])
+        );
+        assert_eq!(
+            chapter_names(dir.path(), &[]).unwrap(),
+            names(&["Alfa.tex", "Beta.tex", "Delta.tex", "Gamma.tex"])
+        );
     }
 }

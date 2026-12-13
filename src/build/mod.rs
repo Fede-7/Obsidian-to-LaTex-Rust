@@ -20,7 +20,9 @@ use crate::{
 
 mod auto_chapters;
 mod figures;
+mod acronyms;
 mod latex;
+mod metadata;
 mod mermaid;
 mod options;
 mod vault;
@@ -60,7 +62,7 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     let manifest_path = Manifest::path(cfg);
     let mut manifest = Manifest::load(&manifest_path);
 
-    let converter = Converter::new(&cfg.assets_dir, opts.timeout)?;
+    let converter = Converter::new(&cfg.assets_dir, &cfg.project_dir, opts.timeout)?;
     let mut convert_opts = opts.convert.clone();
     convert_opts.force |= opts.force;
     let converted =
@@ -88,7 +90,8 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     // file da compilare al posto di main.tex, e la sua chiave nell'impronta: il
     // contenuto generato dipende da main.tex e da chapters/, già nell'impronta
     // una build parziale (--only / --tag) usa il main generato con i soli capitoli scelti
-    let auto = opts.auto_chapters || !opts.select.is_empty();
+    let order_file = cfg.project_dir.join(auto_chapters::ORDER_FILE).is_file();
+    let auto = opts.auto_chapters || !opts.select.is_empty() || order_file;
     let (main, main_key) = if auto {
         (
             write_auto_main(cfg, &opts.select)?,
@@ -107,18 +110,19 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
 
     let mut result = BuildReport::default();
     for fmt in &formats {
+        let name = options::output_name(fmt, opts.draft);
         let fingerprint = latex_fingerprint(
             cfg,
-            fmt,
+            &name,
             paper_spec(fmt).expect("validato"),
             &main_key,
             &mut manifest.files,
         );
-        let pdf = cfg.pdf_dir.join(format!("main-{fmt}.pdf"));
+        let pdf = cfg.pdf_dir.join(format!("{name}.pdf"));
         let up_to_date = !opts.force
             && !opts.convert.force
             && pdf.is_file()
-            && manifest.builds.get(fmt).is_some_and(|f| *f == fingerprint);
+            && manifest.builds.get(&name).is_some_and(|f| *f == fingerprint);
         if up_to_date {
             info!("Formato {fmt}: invariato, PDF già aggiornato");
             result.skipped.push(fmt.clone());
@@ -126,15 +130,15 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
         }
 
         // un formato fallito non deve lasciare un'impronta "buona"
-        manifest.builds.remove(fmt);
+        manifest.builds.remove(&name);
         manifest.save(&manifest_path)?;
-        compile_format(cfg, fmt, &path_env, opts.timeout, &main)?;
+        compile_format(cfg, fmt, &path_env, opts.timeout, &main, opts.draft)?;
         // l'impronta va calcolata dopo: LaTeX può aver scritto in cartelle osservate (mermaid)
         manifest.builds.insert(
-            fmt.clone(),
+            name.clone(),
             latex_fingerprint(
                 cfg,
-                fmt,
+                &name,
                 paper_spec(fmt).expect("validato"),
                 &main_key,
                 &mut manifest.files,
@@ -145,7 +149,9 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     }
 
     // main.pdf = primo formato richiesto
-    let first = cfg.pdf_dir.join(format!("main-{}.pdf", formats[0]));
+    let first = cfg
+        .pdf_dir
+        .join(format!("{}.pdf", options::output_name(&formats[0], opts.draft)));
     fs::copy(&first, cfg.project_dir.join("main.pdf"))
         .with_context(|| format!("impossibile copiare {}", first.display()))?;
 

@@ -173,6 +173,46 @@ Le colonne non si spezzano tra due pagine (sono minipage): LaTeX le sposta inter
 
 Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
 
+## Figure, riferimenti, elenchi, bozza, ordine
+
+**Figure con didascalia.** `![Didascalia|200](immagine.png){#fig:nome}`: la parte prima di `|` è la didascalia, dopo `|` la larghezza in px; `{#fig:nome}` dà l'etichetta. Le immagini senza didascalia restano senza `\caption`.
+
+**Riferimenti.** `@fig:nome` diventa "Figura N", `@tab:nome` diventa "Tabella N" (la tabella si etichetta con `Table: Didascalia {#tab:nome}`).
+
+**Elenchi.** `\listoffigures` e `\listoftables` compaiono solo se nei capitoli ci sono didascalie. Il `main.tex` dell'esempio contiene già la riga `\IfFileExists{\ubauxdir o2l_lists.tex}{\input{\ubauxdir o2l_lists.tex}}{}` dopo `\tableofcontents`: se la sposti o la togli, sposti o togli gli elenchi.
+
+**Bozza.** `o2l build --draft` aggiunge numeri di riga e la filigrana "BOZZA" e produce `pdf/main-<formato>-bozza.pdf`; la versione finale non cambia.
+
+**Ordine dei capitoli.** Se nella radice c'è `order.txt` (un nome per riga, con o senza `.md`, `#` per i commenti), i capitoli seguono il suo ordine; gli altri vengono dopo in ordine alfabetico. Con `order.txt` la modalità "capitoli automatici" è attiva e `main.tex` non viene usato per l'elenco dei capitoli.
+
+**Frontespizio da `metadata.yaml`.** Nella radice un file con coppie `chiave: valore` su una riga (senza liste né blocchi multilinea; virgolette opzionali): `title`, `year`, `university`, `uniname`, `author`, `supervisor`, `matricola`, `keywords`, `abstract`. Con `supervisor` si stampa la pagina del relatore, con `abstract` la pagina dell'estratto e le parole chiave. Le chiavi assenti restano ai valori di default di `main.tex`. Esempio:
+
+```yaml
+title: Tesi di prova
+year: 2026
+author: Mario Rossi
+supervisor: Prof. Bianchi
+matricola: 123456
+keywords: rust, latex
+abstract: Un riassunto di una riga.
+```
+
+**Appendici.** Una nota con `appendix: true` nel frontmatter inizia la parte degli appendici (`\appendix`, capitoli lettera A, B...). Mettila in fondo con `order.txt`: tutto ciò che viene dopo resta negli appendici.
+
+**Elenco delle abbreviazioni.** Nella radice un file `acronyms.txt` con una voce per riga, `SIGLA = descrizione` (`#` per i commenti). Viene stampato come capitolo non numerato dopo il sommario e gli elenchi. Le sigle non vengono sostituite nel testo: l'elenco è solo una tabella.
+
+**Indice analitico.** Scrivi `\index{termine}` direttamente nel Markdown (dopo il termine, senza spazi prima). Se il documento ha voci, `o2l` esegue `makeindex` dopo la prima passata e stampa l'indice in fondo al documento. Senza `makeindex` installato la build prosegue con un avviso e senza indice. Su Debian/Ubuntu: `sudo apt install texlive-binaries` (già incluso nei pacchetti TeX completi).
+
+## Bibliografia
+
+Metti un file `refs.bib` (BibTeX/BibLaTeX) nella radice del progetto e cita nelle note con la sintassi di Pandoc:
+
+```markdown
+Come spiegato in [@knuth84], il testo si compone così. Più fonti: [@knuth84; @lamport94].
+```
+
+Se `refs.bib` esiste, `o2l` converte le citazioni con `--biblatex`, `main.tex` carica `biblatex` (backend biber) e stampa la bibliografia in fondo al documento; durante la build viene eseguito `biber` (su Debian/Ubuntu: `sudo apt install biber texlive-bibtex-extra`). Senza `refs.bib` non cambia nulla. Se `biber` manca la build prosegue con un avviso e le citazioni restano non risolte. Quando `refs.bib` cambia il PDF si ricompila.
+
 ## Allineamento con l'originale
 
 `src/UPSTREAM.json` registra l'impronta di classe, template, font e copertina copiati dall'originale. Le chiavi usano i nomi dell'originale (`build/`, `fonts/`, `sources/`), mentre nel progetto i file stanno in `src/latex/`, `src/fonts/` e `media/cover/`. Dopo aver aggiornato l'originale:

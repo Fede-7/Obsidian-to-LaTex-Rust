@@ -2,6 +2,11 @@
 % !TEX options = --shell-escape
 \documentclass[codelight]{unina_doc_class}
 
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\usepackage{makeidx}
+\makeindex
+\IfFileExists{refs.bib}{\addbibresource{refs.bib}}{}
+
 \gdef\documentUniversity{Università di ...}
 \gdef\documentUniName{Nome Università}
 
@@ -12,11 +17,39 @@
 \pagestyle{plain}
 \gdef\xauthors{\hi{\iuser{Autore}}}
 
+% metadati del frontespizio (metadata.yaml, se presente): caricati dopo i default
+\providecommand*\ubsupervisor{}
+\providecommand*\ubmatricola{}
+\providecommand*\ubkeywords{}
+\providecommand*\ubabstract{}
+\IfFileExists{\ubauxdir o2l_meta.tex}{\input{\ubauxdir o2l_meta.tex}}{}
+
 \begin{document}
   
   \coverpage{14}{\documentyear}{32}{\documentname}
 
+  % pagina del relatore e abstract: solo se metadata.yaml li definisce
+  \ifx\ubsupervisor\empty\else
+    \newpage\thispagestyle{empty}
+    \begin{center}\vspace*{2cm}
+      {\Large Relatore: \ubsupervisor}\\[1em]
+      {\Large Matricola: \ubmatricola}
+    \end{center}
+  \fi
+  \ifx\ubabstract\empty\else
+    \newpage\thispagestyle{empty}
+    \begin{abstract}\ubabstract
+      \ifx\ubkeywords\empty\else\par\medskip\textbf{Parole chiave:} \ubkeywords\fi
+    \end{abstract}
+  \fi
+
+  \newpage
   \tableofcontents
+
+  % elenchi di figure e tabelle: o2l li scrive solo se ci sono didascalie
+  \IfFileExists{\ubauxdir o2l_lists.tex}{\input{\ubauxdir o2l_lists.tex}}{}
+  % elenco delle abbreviazioni (acronyms.txt): dopo gli elenchi, prima del testo
+  \IfFileExists{\ubauxdir o2l_acronyms.tex}{\input{\ubauxdir o2l_acronyms.tex}}{}
 
   \part[Guida]{Guida alla sintassi}
   \input{chapters/Guida alla sintassi.tex}
@@ -24,5 +57,10 @@
   \part[Raccolte di diagrammi]{Raccolte di diagrammi}
   \input{chapters/Mermaid.tex}
   \input{chapters/Diagrammi.tex}
+
+  \IfFileExists{refs.bib}{\printbibliography}{}
+
+  % indice analitico: \index{termine} nelle note; makeindex produce main.ind
+  \IfFileExists{\ubauxdir main.ind}{\clearpage\input{\ubauxdir main.ind}}{}
 
 \end{document}
