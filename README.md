@@ -197,6 +197,8 @@ keywords: rust, latex
 abstract: Un riassunto di una riga.
 ```
 
+**Appendici.** Una nota con `appendix: true` nel frontmatter inizia la parte degli appendici (`\appendix`, capitoli lettera A, B...). Mettila in fondo con `order.txt`: tutto ciò che viene dopo resta negli appendici.
+
 ## Bibliografia
 
 Metti un file `refs.bib` (BibTeX/BibLaTeX) nella radice del progetto e cita nelle note con la sintassi di Pandoc:

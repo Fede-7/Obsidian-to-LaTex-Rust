@@ -22,6 +22,7 @@ use code::{code, custom_languages, diagram_env, diagram_latex};
 use frontmatter::frontmatter;
 mod aside;
 mod columns;
+mod appendix;
 mod equations;
 
 use aside::aside;
@@ -45,6 +46,7 @@ pub(super) static TAG_PREFIX_RE: LazyLock<Regex> =
 /// Applica tutte le trasformazioni al documento Pandoc (formato JSON).
 pub fn apply(doc: &mut Value) {
     frontmatter(doc);
+    appendix::appendix(doc);
     let custom = custom_languages(doc);
 
     walk_pass(doc, &mut |node| aside(node).or_else(|| two_columns(node)));
