@@ -22,6 +22,7 @@ use code::{code, custom_languages, diagram_env, diagram_latex};
 use frontmatter::frontmatter;
 mod aside;
 mod columns;
+mod equations;
 
 use aside::aside;
 pub use aside::aside_size;
@@ -49,6 +50,7 @@ pub fn apply(doc: &mut Value) {
     walk_pass(doc, &mut |node| aside(node).or_else(|| two_columns(node)));
     walk_pass(doc, &mut image);
     walk_pass(doc, &mut crossref);
+    equations::apply_equations(doc);
     walk_pass(doc, &mut callout);
     walk_pass(doc, &mut |node| code(node, &custom));
 }

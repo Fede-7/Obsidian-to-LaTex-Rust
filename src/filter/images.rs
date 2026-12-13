@@ -132,7 +132,7 @@ pub(super) fn image(node: &Value) -> Option<Vec<Value>> {
     ))])
 }
 
-/// Riferimenti `@fig:nome` e `@tab:nome` (come nel progetto originale) -> `\ref`.
+/// Riferimenti `@fig:nome`, `@tab:nome` e `@eq:nome` (come nel progetto originale) -> `\ref`.
 /// Lavora sui nodi `Str`: il testo intorno al riferimento resta invariato.
 pub(super) fn crossref(node: &Value) -> Option<Vec<Value>> {
     if node_type(node) != "Str" {
@@ -148,11 +148,15 @@ pub(super) fn crossref(node: &Value) -> Option<Vec<Value>> {
         let whole = m.get(0)?;
         let kind = &m[1];
         let label = format!("{kind}:{}", &m[2]);
-        let word = if kind == "fig" { "Figura" } else { "Tabella" };
         if whole.start() > last {
             out.push(json!({"t": "Str", "c": &text[last..whole.start()]}));
         }
-        out.push(raw_inline(format!("{word}~\\ref{{{label}}}")));
+        let reference = match kind {
+            "fig" => format!("Figura~\\ref{{{label}}}"),
+            "tab" => format!("Tabella~\\ref{{{label}}}"),
+            _ => format!("(\\ref{{{label}}})"),
+        };
+        out.push(raw_inline(reference));
         last = whole.end();
     }
     if out.is_empty() {
@@ -164,9 +168,9 @@ pub(super) fn crossref(node: &Value) -> Option<Vec<Value>> {
     Some(out)
 }
 
-/// `@fig:nome` / `@tab:nome` (il nome: lettere, cifre, `_` e `-`).
+/// `@fig:nome` / `@tab:nome` / `@eq:nome` (il nome: lettere, cifre, `_` e `-`).
 static REF_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"@(fig|tab):([A-Za-z0-9_-]+)").unwrap());
+    LazyLock::new(|| Regex::new(r"@(fig|tab|eq):([A-Za-z0-9_-]+)").unwrap());
 
 /// `Image` dentro un contenitore (colonna, riquadro): niente `figure`, che LaTeX
 /// non ammette dentro un `minipage`/`tcolorbox` ("Not in outer par mode").
@@ -244,5 +248,11 @@ mod tests {
         let tab = crossref(&json!({"t":"Str","c":"@tab:dati"})).unwrap();
         assert_eq!(tab[0]["c"][1], "Tabella~\\ref{tab:dati}");
         assert!(crossref(&json!({"t":"Str","c":"nessun riferimento"})).is_none());
+    }
+
+    #[test]
+    fn eq_references_use_parentheses() {
+        let out = crossref(&json!({"t":"Str","c":"come @eq:energia."})).unwrap();
+        assert_eq!(out[1]["c"][1], "(\\ref{eq:energia})");
     }
 }
