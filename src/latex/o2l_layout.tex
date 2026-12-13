@@ -128,3 +128,15 @@
 
 % Altri diagrammi (dot, plantuml, tikz)
 \IfFileExists{o2l_diagrams.tex}{\input{o2l_diagrams.tex}}{}
+
+%% ------------------------------------------------------------
+%%  Bozza (o2l build --draft): numeri di riga e filigrana "BOZZA".
+%%  \ubdraft viene definito da o2l prima del documento.
+%% ------------------------------------------------------------
+\ifdefined\ubdraft
+  \usepackage{lineno}
+  \linenumbers
+  \usepackage{draftwatermark}
+  \SetWatermarkText{BOZZA}
+  \SetWatermarkScale{1}
+\fi

@@ -18,14 +18,15 @@ const AUX_EXTENSIONS: [&str; 6] = ["aux", "toc", "lof", "lot", "out", "bbl"];
 //  Compilazione
 // ============================================================
 
-fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> String {
+fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str, draft: bool) -> String {
     // Le cartelle arrivano alla classe come macro (\ubfontdir, \ubimgdir, ...):
     // il LaTeX usa i path del .env senza doverli scrivere nel .cls.
     // Le estensioni del porting (o2l_layout.tex) si caricano all'inizio del
     // documento, così la classe resta identica a quella originale.
+    let draft_flag = if draft { "\\def\\ubdraft{1}" } else { "" };
     format!(
         "\\AtBeginDocument{{\\IfFileExists{{o2l_layout.tex}}{{\\input{{o2l_layout.tex}}}}{{}}}}\
-         \\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
+         {draft_flag}\\def\\ubpaper{{{paper}}}\\def\\ubfontdir{{{fonts}/}}\\def\\ubimgdir{{{images}/}}\
          \\def\\ubsrcdir{{{sources}/}}\\def\\ubmermaiddir{{{mermaid}}}\\def\\ubmmdc{{{mmdc}}}\\input{{{main}}}",
         fonts = cfg.fonts_dir.display(),
         images = cfg.images_dir.display(),
@@ -35,6 +36,7 @@ fn latex_input(cfg: &Config, paper: &str, mermaid_dir: &Path, main: &str) -> Str
             .unwrap_or_else(|| cfg.assets_dir.join("node_modules/.bin/mmdc"))
             .display(),
         main = main,
+        draft_flag = draft_flag,
     )
 }
 
@@ -168,11 +170,12 @@ pub(super) fn compile_format(
     path_env: &OsString,
     timeout: Duration,
     main: &str,
+    draft: bool,
 ) -> Result<()> {
     let paper = paper_spec(fmt).expect("formato già validato");
     let workdir = cfg.cache_dir.join("build").join(fmt);
     let mermaid_dir = mermaid_format_dir(cfg, fmt);
-    let tex_input = latex_input(cfg, paper, &mermaid_dir, main);
+    let tex_input = latex_input(cfg, paper, &mermaid_dir, main, draft);
 
     info!("\n=== Formato {fmt} ({paper}) ===");
 
@@ -209,7 +212,7 @@ pub(super) fn compile_format(
     fs::create_dir_all(&cfg.pdf_dir)?;
     fs::copy(
         workdir.join("main.pdf"),
-        cfg.pdf_dir.join(format!("main-{fmt}.pdf")),
+        cfg.pdf_dir.join(format!("{}.pdf", super::options::output_name(fmt, draft))),
     )
     .context("lualatex non ha prodotto main.pdf")?;
     Ok(())
@@ -254,7 +257,10 @@ mod tests {
     fn latex_input_loads_layout_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = Config::load(dir.path(), false).unwrap();
-        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex");
+        let s = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", false);
+        assert!(!s.contains("ubdraft"));
+        let d = latex_input(&cfg, "a4paper", Path::new("m/A4"), "main.tex", true);
+        assert!(d.contains("\\def\\ubdraft{1}"));
         assert!(s.starts_with("\\AtBeginDocument{\\IfFileExists{o2l_layout.tex}"));
         assert!(s.contains("\\def\\ubpaper{a4paper}"));
         assert!(s.contains("\\def\\ubmermaiddir{m/A4}"));

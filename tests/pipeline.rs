@@ -612,6 +612,20 @@ mod build {
         assert_eq!(out.status.code(), Some(1));
         assert!(stderr(&out).contains("nota \"Zeta\" non trovata"));
     }
+
+    #[test]
+    fn draft_build_writes_bozza_pdf_next_to_final_one() {
+        need_pandoc!();
+        let p = Project::new(&[("A.md", "# A\n")]);
+        let out = p.o2l(&["build", "A4", "--draft"]);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(p.root().join("pdf/main-A4-bozza.pdf").is_file());
+        assert!(!p.root().join("pdf/main-A4.pdf").exists());
+        // la versione finale non viene toccata e ha un'impronta separata
+        let out = p.o2l(&["build", "A4"]);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(p.root().join("pdf/main-A4.pdf").is_file());
+    }
 }
 
 fn convert_citation(with_bib: bool) -> String {
@@ -644,4 +658,5 @@ fn bibliography_absent_without_refs_bib() {
     need_pandoc!();
     let tex = convert_citation(false);
     assert!(!tex.contains("cite{knuth84}"), "{tex}");
+
 }
