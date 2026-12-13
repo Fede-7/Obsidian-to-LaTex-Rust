@@ -242,6 +242,7 @@ pub(super) fn compile_format(
     let _ = fs::remove_dir_all(&workdir);
     fs::create_dir_all(&workdir)?;
     fs::create_dir_all(&mermaid_dir)?;
+    super::metadata::write_metadata(&cfg.project_dir, &workdir)?;
     // il pacchetto non rigenera un PDF già presente con lo stesso nome, ma i nomi
     // dipendono dal contenuto: si ripuliscono solo i sorgenti temporanei
     remove_ext(&mermaid_dir, "mmd");

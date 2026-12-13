@@ -21,6 +21,7 @@ use crate::{
 mod auto_chapters;
 mod figures;
 mod latex;
+mod metadata;
 mod mermaid;
 mod options;
 mod vault;

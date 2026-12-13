@@ -15,10 +15,33 @@
 \pagestyle{plain}
 \gdef\xauthors{\hi{\iuser{Autore}}}
 
+% metadati del frontespizio (metadata.yaml, se presente): caricati dopo i default
+\providecommand*\ubsupervisor{}
+\providecommand*\ubmatricola{}
+\providecommand*\ubkeywords{}
+\providecommand*\ubabstract{}
+\IfFileExists{\ubauxdir o2l_meta.tex}{\input{\ubauxdir o2l_meta.tex}}{}
+
 \begin{document}
   
   \coverpage{14}{\documentyear}{32}{\documentname}
 
+  % pagina del relatore e abstract: solo se metadata.yaml li definisce
+  \ifx\ubsupervisor\empty\else
+    \newpage\thispagestyle{empty}
+    \begin{center}\vspace*{2cm}
+      {\Large Relatore: \ubsupervisor}\\[1em]
+      {\Large Matricola: \ubmatricola}
+    \end{center}
+  \fi
+  \ifx\ubabstract\empty\else
+    \newpage\thispagestyle{empty}
+    \begin{abstract}\ubabstract
+      \ifx\ubkeywords\empty\else\par\medskip\textbf{Parole chiave:} \ubkeywords\fi
+    \end{abstract}
+  \fi
+
+  \newpage
   \tableofcontents
 
   % elenchi di figure e tabelle: o2l li scrive solo se ci sono didascalie

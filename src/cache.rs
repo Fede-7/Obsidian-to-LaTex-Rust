@@ -282,6 +282,11 @@ pub fn latex_fingerprint(
         hasher.update(b"order.txt");
         hasher.update(&order);
     }
+    // il frontespizio dipende da metadata.yaml
+    if let Ok(meta) = fs::read(cfg.project_dir.join("metadata.yaml")) {
+        hasher.update(b"metadata.yaml");
+        hasher.update(&meta);
+    }
     hex(&hasher.finalize())
 }
 
