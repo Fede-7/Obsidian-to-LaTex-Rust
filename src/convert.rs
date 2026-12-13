@@ -236,6 +236,8 @@ impl Drop for TempDir {
 pub struct Converter {
     template: PathBuf,
     _tmp: Option<TempDir>,
+    /// true se nella radice del progetto esiste `refs.bib`.
+    biblatex: bool,
     /// Impronta di tutto ciò che, oltre alla nota, influenza l'output.
     config_hash: String,
     timeout: Duration,
@@ -301,7 +303,7 @@ pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
 
 impl Converter {
     /// Usa `<assets_dir>/md-to-tex.template` se esiste, altrimenti il template incorporato.
-    pub fn new(assets_dir: &Path, timeout: Duration) -> Result<Self> {
+    pub fn new(assets_dir: &Path, project_dir: &Path, timeout: Duration) -> Result<Self> {
         let file = assets_dir.join("md-to-tex.template");
         let (template, tmp) = if file.is_file() {
             (file, None)
@@ -328,18 +330,21 @@ impl Converter {
                 .to_string()
         };
         let template_bytes = fs::read(&template)?;
+        let biblatex = project_dir.join("refs.bib").is_file();
         let config_hash = sha256_hex(&[
             env!("CARGO_PKG_VERSION").as_bytes(),
             &CONVERSION_REVISION.to_le_bytes(),
             version.as_bytes(),
             MARKDOWN_FORMAT.as_bytes(),
             &template_bytes,
+            if biblatex { b"biblatex".as_slice() } else { b"".as_slice() },
         ]);
         debug!("{version}; impronta configurazione {}", &config_hash[..12]);
 
         Ok(Converter {
             template,
             _tmp: tmp,
+            biblatex,
             config_hash,
             timeout,
         })
@@ -389,20 +394,20 @@ impl Converter {
         filter::apply(&mut doc);
 
         // AST JSON -> LaTeX (su stdout: la scrittura su file la decidiamo noi)
+        let mut args = vec![
+            "--from=json".to_string(),
+            "--to=latex".to_string(),
+            format!("--template={}", self.template.display()),
+            "--top-level-division=chapter".to_string(),
+            "--syntax-highlighting=idiomatic".to_string(),
+            "--table-of-contents".to_string(),
+            "--toc-depth=2".to_string(),
+        ];
+        if self.biblatex {
+            args.push("--biblatex".to_string());
+        }
         let tex = self
-            .pandoc(
-                vec![
-                    "--from=json".to_string(),
-                    "--to=latex".to_string(),
-                    format!("--template={}", self.template.display()),
-                    "--top-level-division=chapter".to_string(),
-                    "--syntax-highlighting=idiomatic".to_string(),
-                    "--table-of-contents".to_string(),
-                    "--toc-depth=2".to_string(),
-                ],
-                serde_json::to_vec(&doc)?,
-                label,
-            )
+            .pandoc(args, serde_json::to_vec(&doc)?, label)
             .context("conversione AST -> LaTeX fallita (serve un pandoc recente: opzione --syntax-highlighting)")?;
         let tex = String::from_utf8(tex).context("pandoc ha prodotto un output non UTF-8")?;
         Ok(postprocess(&tex))

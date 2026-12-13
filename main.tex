@@ -2,6 +2,9 @@
 % !TEX options = --shell-escape
 \documentclass[codelight]{unina_doc_class}
 
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\IfFileExists{refs.bib}{\addbibresource{refs.bib}}{}
+
 \gdef\documentUniversity{Università di ...}
 \gdef\documentUniName{Nome Università}
 
@@ -24,5 +27,7 @@
   \part[Raccolte di diagrammi]{Raccolte di diagrammi}
   \input{chapters/Mermaid.tex}
   \input{chapters/Diagrammi.tex}
+
+  \IfFileExists{refs.bib}{\printbibliography}{}
 
 \end{document}

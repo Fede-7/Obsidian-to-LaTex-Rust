@@ -173,6 +173,16 @@ Le colonne non si spezzano tra due pagine (sono minipage): LaTeX le sposta inter
 
 Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l build` all'inizio del documento: `unina_doc_class.cls` resta identica a quella dell'originale, così l'aggiornamento è una semplice copia.
 
+## Bibliografia
+
+Metti un file `refs.bib` (BibTeX/BibLaTeX) nella radice del progetto e cita nelle note con la sintassi di Pandoc:
+
+```markdown
+Come spiegato in [@knuth84], il testo si compone così. Più fonti: [@knuth84; @lamport94].
+```
+
+Se `refs.bib` esiste, `o2l` converte le citazioni con `--biblatex`, `main.tex` carica `biblatex` (backend biber) e stampa la bibliografia in fondo al documento; durante la build viene eseguito `biber` (su Debian/Ubuntu: `sudo apt install biber texlive-bibtex-extra`). Senza `refs.bib` non cambia nulla. Se `biber` manca la build prosegue con un avviso e le citazioni restano non risolte. Quando `refs.bib` cambia il PDF si ricompila.
+
 ## Allineamento con l'originale
 
 `src/UPSTREAM.json` registra l'impronta di classe, template, font e copertina copiati dall'originale. Le chiavi usano i nomi dell'originale (`build/`, `fonts/`, `sources/`), mentre nel progetto i file stanno in `src/latex/`, `src/fonts/` e `media/cover/`. Dopo aver aggiornato l'originale:

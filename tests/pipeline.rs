@@ -46,7 +46,12 @@ macro_rules! need_pandoc {
 }
 
 fn converter() -> Converter {
-    Converter::new(&manifest_dir().join("src/latex"), Duration::from_secs(120)).unwrap()
+    Converter::new(
+        &manifest_dir().join("src/latex"),
+        &manifest_dir(),
+        Duration::from_secs(120),
+    )
+    .unwrap()
 }
 
 fn golden(name: &str) {
@@ -607,4 +612,36 @@ mod build {
         assert_eq!(out.status.code(), Some(1));
         assert!(stderr(&out).contains("nota \"Zeta\" non trovata"));
     }
+}
+
+fn convert_citation(with_bib: bool) -> String {
+    let proj = tempfile::tempdir().unwrap();
+    if with_bib {
+        fs::write(
+            proj.path().join("refs.bib"),
+            "@book{knuth84,\n  author = {Donald E. Knuth},\n  title = {The TeXbook},\n  year = {1984},\n  publisher = {Addison-Wesley}\n}\n",
+        )
+        .unwrap();
+    }
+    let conv = Converter::new(
+        &manifest_dir().join("src/latex"),
+        proj.path(),
+        Duration::from_secs(120),
+    )
+    .unwrap();
+    conv.convert_markdown("Come in [@knuth84].\n", "bib").unwrap()
+}
+
+#[test]
+fn bibliography_citations_with_refs_bib() {
+    need_pandoc!();
+    let tex = convert_citation(true);
+    assert!(tex.contains("cite{knuth84}"), "{tex}");
+}
+
+#[test]
+fn bibliography_absent_without_refs_bib() {
+    need_pandoc!();
+    let tex = convert_citation(false);
+    assert!(!tex.contains("cite{knuth84}"), "{tex}");
 }

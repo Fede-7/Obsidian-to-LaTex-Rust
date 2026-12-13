@@ -12,7 +12,7 @@ use crate::{cache::sha256_hex, config::Config, proc};
 const MAX_PASSES: usize = 4;
 
 /// Estensioni dei file ausiliari che devono stabilizzarsi.
-const AUX_EXTENSIONS: [&str; 5] = ["aux", "toc", "lof", "lot", "out"];
+const AUX_EXTENSIONS: [&str; 6] = ["aux", "toc", "lof", "lot", "out", "bbl"];
 
 // ============================================================
 //  Compilazione
@@ -132,6 +132,36 @@ fn lualatex(
     Ok(())
 }
 
+/// Esegue biber quando esiste `refs.bib` e LaTeX ha prodotto `main.bcf`.
+/// Se biber manca o fallisce si avvisa e si prosegue: il PDF viene prodotto
+/// comunque, con le citazioni non risolte.
+fn run_biber(cfg: &Config, workdir: &Path, path_env: &OsString, timeout: Duration) {
+    if !cfg.project_dir.join("refs.bib").is_file() || !workdir.join("main.bcf").is_file() {
+        return;
+    }
+    let Ok(bin) = which::which("biber") else {
+        warn!("refs.bib presente ma `biber` non è installato: la bibliografia non sarà risolta");
+        return;
+    };
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(&cfg.project_dir)
+        .env("PATH", path_env)
+        .arg("--input-directory")
+        .arg(workdir)
+        .arg("--output-directory")
+        .arg(workdir)
+        .arg("main");
+    match proc::run(cmd, None, Some(timeout)) {
+        Ok(out) if out.status.success() => debug!("biber eseguito"),
+        Ok(out) => warn!(
+            "biber è terminato con {}:\n{}",
+            out.status,
+            proc::tail_lines(&out.stderr_text(), 10)
+        ),
+        Err(e) => warn!("biber non eseguito: {e}"),
+    }
+}
+
 pub(super) fn compile_format(
     cfg: &Config,
     fmt: &str,
@@ -158,6 +188,9 @@ pub(super) fn compile_format(
     for pass in 1..=MAX_PASSES {
         debug!("passata {pass}");
         lualatex(cfg, &workdir, &tex_input, path_env, timeout, fmt)?;
+        if pass == 1 {
+            run_biber(cfg, &workdir, path_env, timeout);
+        }
         let digest = aux_digest(&workdir);
         if digest == previous {
             debug!("riferimenti stabili dopo {pass} passate");
