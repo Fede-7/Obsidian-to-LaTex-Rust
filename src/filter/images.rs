@@ -168,6 +168,34 @@ pub(super) fn crossref(node: &Value) -> Option<Vec<Value>> {
     Some(out)
 }
 
+/// `@fig:nome` / `@tab:nome` / `@eq:nome` riconosciuti da Pandoc come citazioni
+/// (estensione `citations`): tutte le citazioni del nodo devono essere di questo tipo,
+/// altrimenti il nodo resta una citazione bibliografica.
+pub(super) fn crossref_cite(node: &Value) -> Option<Vec<Value>> {
+    if node_type(node) != "Cite" {
+        return None;
+    }
+    let citations = node.get("c")?.get(0)?.as_array()?;
+    let mut refs = Vec::new();
+    for cit in citations {
+        let id = cit.get("citationId")?.as_str()?;
+        let m = REF_ID_RE.captures(id)?;
+        let label = format!("{}:{}", &m[1], &m[2]);
+        refs.push(match &m[1] {
+            "fig" => format!("Figura~\\ref{{{label}}}"),
+            "tab" => format!("Tabella~\\ref{{{label}}}"),
+            _ => format!("(\\ref{{{label}}})"),
+        });
+    }
+    if refs.is_empty() {
+        return None;
+    }
+    Some(vec![raw_inline(refs.join(", "))])
+}
+
+static REF_ID_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(fig|tab|eq):([A-Za-z0-9_-]+)$").unwrap());
+
 /// `@fig:nome` / `@tab:nome` / `@eq:nome` (il nome: lettere, cifre, `_` e `-`).
 static REF_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"@(fig|tab|eq):([A-Za-z0-9_-]+)").unwrap());
@@ -254,5 +282,25 @@ mod tests {
     fn eq_references_use_parentheses() {
         let out = crossref(&json!({"t":"Str","c":"come @eq:energia."})).unwrap();
         assert_eq!(out[1]["c"][1], "(\\ref{eq:energia})");
+    }
+}
+
+#[cfg(test)]
+mod cite_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn cite_to_table_or_equation_becomes_reference() {
+        let node = json!({"t":"Cite","c":[[{"citationId":"tab:esempio","citationPrefix":[],"citationSuffix":[],"citationMode":{"t":"AuthorInText"},"citationNoteNum":1,"citationHash":0}],[{"t":"Str","c":"@tab:esempio"}]]});
+        let out = crossref_cite(&node).unwrap();
+        assert_eq!(out[0]["c"][1], "Tabella~\\ref{tab:esempio}");
+    }
+
+    #[test]
+    fn bibliographic_cite_is_kept() {
+        let node = json!({"t":"Cite","c":[[{"citationId":"knuth84","citationPrefix":[],"citationSuffix":[],"citationMode":{"t":"NormalCitation"},"citationNoteNum":1,"citationHash":0}],[]]});
+        assert!(crossref_cite(&node).is_none());
     }
 }

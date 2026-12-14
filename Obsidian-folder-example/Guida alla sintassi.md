@@ -115,6 +115,12 @@ Due colonne della stessa larghezza, separate da `---`.
 
 La larghezza in pixel (`|80`, `|200`) è facoltativa.
 
+## Figure, didascalie e riferimenti
+
+![Il logo del progetto|120](logo.png){#fig:logo}
+
+La didascalia è il testo alternativo (la parte dopo `|` è la larghezza in px) e l'etichetta si scrive con `{#fig:nome}`. Il riferimento `@fig:nome` diventa il numero: come mostra @fig:logo.
+
 ## Codice
 
 Il codice con la lingua esplicita viene colorato:
@@ -139,6 +145,17 @@ ls -la
 | sinistra  | centro    | destra    |
 | dato      | dato      | dato      |
 
+Una tabella può avere didascalia ed etichetta con `Table: ... {#tab:nome}`, e si richiama con `@tab:nome`:
+
+Table: Esempio di tabella con didascalia {#tab:esempio}
+
+| Formato | Larghezza | Uso       |
+|:--------|:---------:|:----------|
+| A4      | 210 mm    | stampa    |
+| Screen  | 528 mm    | schermo   |
+
+Vedi @tab:esempio per i formati disponibili.
+
 ## Matematica
 
 Inline: $E = mc^2$, $\sum_{i=1}^n i$.
@@ -148,6 +165,14 @@ In blocco:
 $$
 \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 $$
+
+Un'equazione numerata ha `\label{eq:nome}` nel blocco e si richiama con `@eq:nome`:
+
+$$
+E = mc^2 \label{eq:einstein}
+$$
+
+La relazione @eq:einstein lega massa ed energia.
 
 ## Diagrammi
 
@@ -196,3 +221,25 @@ Grafici 3D con pgfplots: un blocco che inizia con `\begin{axis}` viene racchiuso
   \addplot3[surf, domain=0:360, y domain=0:360, samples=36] {sin(x)*sin(y)};
 \end{axis}
 ```
+
+## Bibliografia
+
+Con un file `refs.bib` nella radice del progetto si cita con la sintassi di Pandoc: un testo classico [@knuth84] o più fonti insieme [@knuth84; @lamport94]. La bibliografia si stampa in fondo al documento.
+
+## Indice analitico
+
+Scrivendo `\index{termine}` nel testo si crea una voce dell'indice analitico: qui ad esempio il termine callout\index{callout} e il termine Mermaid\index{Mermaid}. L'indice viene stampato in fondo al documento.
+
+## Frontespizio, abbreviazioni e appendici
+
+Questi dati stanno in file nella radice del progetto, non nelle note:
+
+- `metadata.yaml`: titolo, anno, autore, relatore, matricola, parole chiave e abstract del frontespizio.
+- `acronyms.txt`: una riga `SIGLA = descrizione` per l'elenco delle abbreviazioni (ad esempio LLM, RAG).
+- `order.txt`: l'ordine dei capitoli, un nome di nota per riga.
+
+Una nota con `appendix: true` nel frontmatter inizia gli appendici: l'esempio ne ha uno, *Appendice*.
+
+## Bozza e elenchi
+
+Con `o2l build --draft` il PDF ha i numeri di riga e la filigrana BOZZA (file `-bozza`). L'elenco delle figure e quello delle tabelle compaiono da soli se il documento ha didascalie, come in questo.

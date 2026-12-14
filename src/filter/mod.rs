@@ -28,7 +28,7 @@ mod equations;
 use aside::aside;
 pub use aside::aside_size;
 use columns::two_columns;
-use images::{crossref, image, safe_images, webp_to_png};
+use images::{crossref, crossref_cite, image, safe_images, webp_to_png};
 
 use std::sync::LazyLock;
 
@@ -52,6 +52,7 @@ pub fn apply(doc: &mut Value) {
     walk_pass(doc, &mut |node| aside(node).or_else(|| two_columns(node)));
     walk_pass(doc, &mut image);
     walk_pass(doc, &mut crossref);
+    walk_pass(doc, &mut crossref_cite);
     equations::apply_equations(doc);
     walk_pass(doc, &mut callout);
     walk_pass(doc, &mut |node| code(node, &custom));
