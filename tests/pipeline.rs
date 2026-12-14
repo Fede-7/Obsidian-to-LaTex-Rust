@@ -628,6 +628,24 @@ mod build {
     }
 
     #[test]
+    fn lists_come_only_from_the_chapters_being_built() {
+        need_pandoc!();
+        let p = Project::new(&[
+            ("Tabellare.md", "# T\n\nTable: Cap {#tab:x}\n\n| a |\n|---|\n| 1 |\n"),
+            ("Semplice.md", "# S\n\nSolo testo.\n"),
+        ]);
+        let lists = p.root().join(".o2l-cache/build/A4/o2l_lists.tex");
+        // solo il capitolo senza didascalie: nessun elenco
+        let out = p.o2l(&["build", "A4", "--only", "Semplice"]);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(fs::read_to_string(&lists).unwrap(), "");
+        // includendo il capitolo con la tabella, compare l'elenco
+        let out = p.o2l(&["build", "A4", "--only", "Tabellare"]);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(fs::read_to_string(&lists).unwrap().contains("\\listoftables"));
+    }
+
+    #[test]
     fn order_file_alone_warns_that_main_tex_list_is_ignored() {
         need_pandoc!();
         let p = Project::new(&[("A.md", "# A\n")]);
