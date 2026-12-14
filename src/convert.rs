@@ -28,6 +28,7 @@ use serde_json::Value;
 use tracing::{debug, info, warn};
 
 use crate::{
+    build::acronyms::{parse_acronyms, ACRONYMS_FILE},
     cache::{sha256_hex, ChapterEntry, Manifest, CONVERSION_REVISION},
     filter, proc,
     text::escape_latex,
@@ -240,6 +241,8 @@ pub struct Converter {
     biblatex: bool,
     /// Impronta di tutto ciò che, oltre alla nota, influenza l'output.
     config_hash: String,
+    /// Voci `(sigla, descrizione)` da `acronyms.txt` (vuoto se il file manca).
+    glossary: Vec<(String, String)>,
     timeout: Duration,
 }
 
@@ -331,6 +334,9 @@ impl Converter {
         };
         let template_bytes = fs::read(&template)?;
         let biblatex = project_dir.join("refs.bib").is_file();
+        // il glossario cambia l'output delle note: il suo testo entra nell'impronta
+        let acronyms_text = fs::read_to_string(project_dir.join(ACRONYMS_FILE)).unwrap_or_default();
+        let glossary = parse_acronyms(&acronyms_text);
         let config_hash = sha256_hex(&[
             env!("CARGO_PKG_VERSION").as_bytes(),
             &CONVERSION_REVISION.to_le_bytes(),
@@ -338,6 +344,7 @@ impl Converter {
             MARKDOWN_FORMAT.as_bytes(),
             &template_bytes,
             if biblatex { b"biblatex".as_slice() } else { b"".as_slice() },
+            acronyms_text.as_bytes(),
         ]);
         debug!("{version}; impronta configurazione {}", &config_hash[..12]);
 
@@ -346,6 +353,7 @@ impl Converter {
             _tmp: tmp,
             biblatex,
             config_hash,
+            glossary,
             timeout,
         })
     }
@@ -390,8 +398,8 @@ impl Converter {
         )?;
         let mut doc: Value = serde_json::from_slice(&json).context("JSON di pandoc non valido")?;
 
-        // filtro: callout, aside, 2colum, immagini, codice
-        filter::apply(&mut doc);
+        // filtro: callout, aside, 2colum, immagini, codice, glossario
+        filter::apply_with_glossary(&mut doc, &self.glossary);
 
         // AST JSON -> LaTeX (su stdout: la scrittura su file la decidiamo noi)
         let mut args = vec![

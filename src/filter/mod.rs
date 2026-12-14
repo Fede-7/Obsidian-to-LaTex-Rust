@@ -22,6 +22,7 @@ use code::{code, custom_languages, diagram_env, diagram_latex};
 use frontmatter::frontmatter;
 mod aside;
 mod columns;
+mod acronyms;
 mod appendix;
 mod equations;
 
@@ -43,8 +44,13 @@ pub(super) static TAG_RE: LazyLock<Regex> =
 /// `[!tipo]` più gli spazi che lo seguono.
 pub(super) static TAG_PREFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\[![^\]]+\]\s*").unwrap());
-/// Applica tutte le trasformazioni al documento Pandoc (formato JSON).
+/// Applica tutte le trasformazioni al documento Pandoc (formato JSON), senza glossario.
 pub fn apply(doc: &mut Value) {
+    apply_with_glossary(doc, &[]);
+}
+
+/// Come [`apply`], con il glossario `(sigla, descrizione)` da `acronyms.txt`.
+pub fn apply_with_glossary(doc: &mut Value, glossary: &[(String, String)]) {
     frontmatter(doc);
     appendix::appendix(doc);
     let custom = custom_languages(doc);
@@ -54,6 +60,7 @@ pub fn apply(doc: &mut Value) {
     walk_pass(doc, &mut crossref);
     walk_pass(doc, &mut crossref_cite);
     equations::apply_equations(doc);
+    acronyms::acronyms(doc, glossary);
     walk_pass(doc, &mut callout);
     walk_pass(doc, &mut |node| code(node, &custom));
 }

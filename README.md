@@ -199,7 +199,7 @@ abstract: Un riassunto di una riga.
 
 **Appendici.** Una nota con `appendix: true` nel frontmatter inizia la parte degli appendici (`\appendix`, capitoli lettera A, B...). Mettila in fondo con `order.txt`: tutto ciò che viene dopo resta negli appendici.
 
-**Elenco delle abbreviazioni.** Nella radice un file `acronyms.txt` con una voce per riga, `SIGLA = descrizione` (`#` per i commenti). Viene stampato come capitolo non numerato dopo il sommario e gli elenchi. Le sigle non vengono sostituite nel testo: l'elenco è solo una tabella.
+**Elenco delle abbreviazioni.** Nella radice un file `acronyms.txt` con una voce per riga, `SIGLA = descrizione` (`#` per i commenti). Viene stampato come capitolo non numerato dopo il sommario e gli elenchi. Nel testo, alla prima comparsa di ogni sigla in ogni nota, la sigla diventa `descrizione (SIGLA)` (es. `Large Language Model (LLM)`); le comparse successive restano `SIGLA`. La sostituzione riguarda solo il testo normale: titoli, didascalie, codice e formule restano invariati. Cambiare `acronyms.txt` ricostruisce tutte le note.
 
 **Indice analitico.** Scrivi `\index{termine}` direttamente nel Markdown (dopo il termine, senza spazi prima). Se il documento ha voci, `o2l` esegue `makeindex` dopo la prima passata e stampa l'indice in fondo al documento. Senza `makeindex` installato la build prosegue con un avviso e senza indice. Su Debian/Ubuntu: `sudo apt install texlive-binaries` (già incluso nei pacchetti TeX completi).
 
