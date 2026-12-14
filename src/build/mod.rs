@@ -10,7 +10,7 @@
 use std::fs;
 
 use anyhow::{anyhow, Context, Result};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::{
     cache::{latex_fingerprint, Manifest},
@@ -92,6 +92,14 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     // una build parziale (--only / --tag) usa il main generato con i soli capitoli scelti
     let order_file = cfg.project_dir.join(auto_chapters::ORDER_FILE).is_file();
     let auto = opts.auto_chapters || !opts.select.is_empty() || order_file;
+    // order.txt attiva la modalità automatica da sola: chi ha un main.tex con l'elenco
+    // dei capitoli deve saperlo, perché quell'elenco viene ignorato
+    if order_file && !opts.auto_chapters && opts.select.is_empty() {
+        warn!(
+            "order.txt presente: i capitoli seguono order.txt e l'elenco \\input di {} viene ignorato",
+            cfg.main_tex
+        );
+    }
     let (main, main_key) = if auto {
         (
             write_auto_main(cfg, &opts.select)?,

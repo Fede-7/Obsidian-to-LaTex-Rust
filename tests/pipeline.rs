@@ -626,6 +626,19 @@ mod build {
         assert!(out.status.success(), "{}", stderr(&out));
         assert!(p.root().join("pdf/main-A4.pdf").is_file());
     }
+
+    #[test]
+    fn order_file_alone_warns_that_main_tex_list_is_ignored() {
+        need_pandoc!();
+        let p = Project::new(&[("A.md", "# A\n")]);
+        fs::write(p.root().join("order.txt"), "A\n").unwrap();
+        let out = p.o2l(&["build", "A4"]);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(stderr(&out).contains("order.txt presente"), "{}", stderr(&out));
+        // con --auto-chapters esplicito l'avviso non serve
+        let out = p.o2l(&["build", "A4", "--auto-chapters", "--force"]);
+        assert!(!stderr(&out).contains("order.txt presente"), "{}", stderr(&out));
+    }
 }
 
 fn convert_citation(with_bib: bool) -> String {
