@@ -660,3 +660,73 @@ fn bibliography_absent_without_refs_bib() {
     assert!(!tex.contains("cite{knuth84}"), "{tex}");
 
 }
+
+/// Converte tutta la vault di esempio (con `refs.bib` nella radice) e controlla
+/// che i riferimenti siano risolti e che nessuna nota risulti vuota.
+#[test]
+fn full_example_vault_converts_with_resolved_references() {
+    need_pandoc!();
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("chapters");
+    let mut m = Manifest::default();
+    let r = converter()
+        .convert_dir(
+            &manifest_dir().join("Obsidian-folder-example"),
+            &out,
+            &mut m,
+            &ConvertOptions::default(),
+        )
+        .unwrap();
+    assert!(r.converted.iter().any(|n| n == "Guida alla sintassi"));
+
+    let mut all = String::new();
+    for name in &r.converted {
+        let tex = fs::read_to_string(out.join(format!("{name}.tex"))).unwrap();
+        // ogni nota ha un titolo di primo livello: se manca, il contenuto è andato perso
+        assert!(tex.contains("\\chapter{"), "nota senza capitolo (contenuto perso?): {name}");
+        all.push_str(&tex);
+    }
+    assert!(all.contains("\\ref{tab:esempio}"), "riferimento a tabella non risolto");
+    assert!(all.contains("\\ref{fig:logo}"), "riferimento a figura non risolto");
+    assert!(all.contains("\\ref{eq:einstein}"), "riferimento a equazione non risolto");
+    assert!(all.contains("knuth84"), "citazione bibliografica assente");
+    assert!(all.contains("\\appendix"), "appendice non avviata");
+    // i riferimenti spiegati tra apici inversi (\lstinline!...!) restano letterali
+    let outside_code = strip_lstinline(&all);
+    for residual in ["@fig:", "@tab:", "@eq:"] {
+        assert!(!outside_code.contains(residual), "riferimento grezzo residuo: {residual}");
+    }
+}
+
+/// Rimuove i segmenti `\lstinline!...!` (codice inline già reso da Pandoc).
+fn strip_lstinline(tex: &str) -> String {
+    let mut out = String::new();
+    let mut rest = tex;
+    while let Some(start) = rest.find("\\lstinline!") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "\\lstinline!".len()..];
+        rest = match after.find('!') {
+            Some(end) => &after[end + 1..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Regressione: con `refs.bib` presente una nota fatta solo di un titolo (senza
+/// citazioni) usciva vuota da Pandoc 3.9 con --biblatex.
+#[test]
+fn heading_only_note_survives_with_refs_bib() {
+    need_pandoc!();
+    let proj = tempfile::tempdir().unwrap();
+    fs::write(proj.path().join("refs.bib"), "@book{k, author={A}, title={T}, year={1}}\n").unwrap();
+    let conv = Converter::new(
+        &manifest_dir().join("src/latex"),
+        proj.path(),
+        Duration::from_secs(120),
+    )
+    .unwrap();
+    let tex = conv.convert_markdown("# Alfa\n", "solo-titolo").unwrap();
+    assert!(tex.contains("\\chapter{Alfa}"), "{tex}");
+}
