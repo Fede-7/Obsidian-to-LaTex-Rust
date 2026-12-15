@@ -215,11 +215,13 @@ Grafici 3D con pgfplots: un blocco che inizia con `\begin{axis}` viene racchiuso
 \end{axis}
 ```
 
-## Bibliografia
+## Bibliografia {#sec:bibliografia}
 
 Con un file `refs.bib` nella radice del progetto si cita con la sintassi di Pandoc: un testo classico [@knuth84] o più fonti insieme [@knuth84; @lamport94]. La bibliografia si stampa in fondo al documento.
 
 ## Indice analitico
+
+Un titolo può avere un'etichetta con `{#sec:nome}` e si richiama con `@sec:nome`, che stampa il titolo della sezione: la bibliografia è descritta in @sec:bibliografia.
 
 Scrivendo `\index{termine}` nel testo si crea una voce dell'indice analitico: qui ad esempio il termine callout\index{callout} e il termine Mermaid\index{Mermaid}. L'indice viene stampato in fondo al documento.
 

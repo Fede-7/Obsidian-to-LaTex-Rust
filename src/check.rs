@@ -47,12 +47,12 @@ const ATTACHMENT_EXTS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "svg", 
 
 /// `@fig:nome`, `@tab:nome`, `@eq:nome` fuori dalle parentesi quadre.
 static CROSSREF_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[^\w@/.\-])@(fig|tab|eq):([A-Za-z0-9_-]+)").unwrap()
+    Regex::new(r"(?:^|[^\w@/.\-])@(fig|tab|eq|sec):([A-Za-z0-9_-]+)").unwrap()
 });
 
-/// `{#fig:nome}` e `{#tab:nome}`: etichette di figure e tabelle.
+/// `{#fig:nome}`, `{#tab:nome}` e `{#sec:nome}`: etichette di figure, tabelle e titoli.
 static LABEL_ATTR_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\{#(fig|tab):([A-Za-z0-9_-]+)\}").unwrap());
+    LazyLock::new(|| Regex::new(r"\{#(fig|tab|sec):([A-Za-z0-9_-]+)\}").unwrap());
 
 /// `\label{eq:nome}`: etichetta di un'equazione.
 static LABEL_EQ_RE: LazyLock<Regex> =
@@ -187,7 +187,7 @@ fn check_references(file: &str, line: usize, text: &str, known: &Known, issues: 
             return;
         }
         if let Some((kind, name)) = key.split_once(':').filter(|(k, _)| {
-            matches!(*k, "fig" | "tab" | "eq")
+            matches!(*k, "fig" | "tab" | "eq" | "sec")
         }) {
             if !known.labels.contains(&key) {
                 let missing = match kind {
@@ -529,6 +529,17 @@ mod tests {
         assert!(msgs[0].contains("{#tab:manca}"), "{msgs:?}");
         assert!(msgs[1].contains("\\label{eq:nulla}"), "{msgs:?}");
         assert!(issues.iter().all(|i| i.level == Level::Error && i.line == 2));
+    }
+
+    #[test]
+    fn section_label_on_a_heading_is_found() {
+        let mut labels = HashSet::new();
+        collect_labels("## Titolo {#sec:intro}\n", &mut labels);
+        let k = Known { labels, ..Known::default() };
+        assert!(check_note("A.md", "# A\nVedi @sec:intro.\n", &k).is_empty());
+        let issues = check_note("A.md", "# A\nVedi @sec:altra.\n", &k);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(issues[0].message.contains("{#sec:altra}"));
     }
 
     #[test]

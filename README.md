@@ -177,7 +177,7 @@ Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l
 
 **Figure con didascalia.** `![Didascalia|200](immagine.png){#fig:nome}`: la parte prima di `|` è la didascalia, dopo `|` la larghezza in px; `{#fig:nome}` dà l'etichetta. Le immagini senza didascalia restano senza `\caption`.
 
-**Riferimenti.** `@fig:nome` diventa "Figura N", `@tab:nome` diventa "Tabella N" (la tabella si etichetta con `Table: Didascalia {#tab:nome}`).
+**Riferimenti.** `@fig:nome` diventa "Figura N", `@tab:nome` diventa "Tabella N" (la tabella si etichetta con `Table: Didascalia {#tab:nome}`). `@eq:nome` diventa "(N)" e `@sec:nome` diventa "Sezione «Titolo»" (il titolo si etichetta con `## Titolo {#sec:nome}`; le sezioni non sono numerate, quindi si richiama il titolo). `o2l check` segnala i riferimenti senza etichetta.
 
 **Elenchi.** `\listoffigures` e `\listoftables` compaiono solo se nei capitoli ci sono didascalie. Il `main.tex` dell'esempio contiene già la riga `\IfFileExists{\ubauxdir o2l_lists.tex}{\input{\ubauxdir o2l_lists.tex}}{}` dopo `\tableofcontents`: se la sposti o la togli, sposti o togli gli elenchi.
 
