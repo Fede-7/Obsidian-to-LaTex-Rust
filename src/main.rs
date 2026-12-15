@@ -285,7 +285,8 @@ fn run(cli: Cli) -> Result<()> {
         Command::Check { strict } => {
             let cfg = Config::load(&project_dir, false)?;
             let vault = cfg.obsidian_dir().unwrap_or_else(|_| cfg.md_dir.clone());
-            let (notes, known) = check::load_vault(&vault, &cfg.images_dir)?;
+            let (notes, mut known) = check::load_vault(&vault, &cfg.images_dir)?;
+            known.bib_keys = check::load_bib_keys(&cfg.project_dir);
             let issues = check::check_all(&notes, &known);
             let (mut errors, mut warnings) = (0, 0);
             for issue in &issues {

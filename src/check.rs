@@ -1,7 +1,9 @@
 //! `o2l check`: controllo delle note Obsidian, senza LaTeX né Pandoc.
 //!
 //! Segnala, con file e riga: wikilink a note inesistenti, immagini mancanti,
-//! titoli che saltano di livello (`#` seguito da `###`) e note senza titolo.
+//! titoli che saltano di livello (`#` seguito da `###`), note senza titolo,
+//! riferimenti `@fig:`/`@tab:`/`@eq:` senza etichetta e citazioni `[@chiave]`
+//! assenti da `refs.bib`.
 //! Gli errori fanno fallire il comando; gli avvisi solo con `--strict`.
 
 use std::{
@@ -43,11 +45,42 @@ static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,6})\s")
 /// Estensioni che indicano un allegato (immagine o PDF), non una nota.
 const ATTACHMENT_EXTS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "svg", "pdf"];
 
+/// `@fig:nome`, `@tab:nome`, `@eq:nome` fuori dalle parentesi quadre.
+static CROSSREF_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[^\w@/.\-])@(fig|tab|eq):([A-Za-z0-9_-]+)").unwrap()
+});
+
+/// `{#fig:nome}` e `{#tab:nome}`: etichette di figure e tabelle.
+static LABEL_ATTR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{#(fig|tab):([A-Za-z0-9_-]+)\}").unwrap());
+
+/// `\label{eq:nome}`: etichetta di un'equazione.
+static LABEL_EQ_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\label\{eq:([A-Za-z0-9_-]+)\}").unwrap());
+
+/// Gruppo di citazioni tra parentesi quadre che contiene almeno una `@`.
+static CITE_GROUP_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[([^\[\]]*@[^\[\]]*)\]").unwrap());
+
+/// Una chiave `@chiave` dentro un gruppo (preceduta da inizio, spazio, `;`, `(` o `-`).
+static CITE_KEY_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[\s;(\-])@([A-Za-z0-9_][A-Za-z0-9_:.#$%&+?<>~/-]*)").unwrap()
+});
+
+/// `@tipo{chiave,` in un file `.bib`.
+static BIB_ENTRY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*@([A-Za-z]+)\s*[{(]\s*([^,\s]+)\s*,").unwrap());
+
 /// Ciò che esiste nella vault: note (nomi senza `.md`) e file (nomi con estensione),
 /// in minuscolo, perché Obsidian non distingue le maiuscole.
+#[derive(Default)]
 pub struct Known {
     pub notes: HashSet<String>,
     pub files: HashSet<String>,
+    /// Etichette definite nelle note, come `fig:nome`, `tab:nome`, `eq:nome`.
+    pub labels: HashSet<String>,
+    /// Chiavi di `refs.bib`; `None` se il progetto non ha `refs.bib`.
+    pub bib_keys: Option<HashSet<String>>,
 }
 
 /// Esamina il testo di una nota e restituisce i problemi trovati.
@@ -117,6 +150,8 @@ pub fn check_note(file: &str, content: &str, known: &Known) -> Vec<Issue> {
             }
         }
 
+        check_references(file, line_no, &text, known, &mut issues);
+
         for cap in MD_IMAGE_RE.captures_iter(&text) {
             let path = cap[1].trim_matches(|c| c == '<' || c == '>');
             if path.starts_with("http://") || path.starts_with("https://") {
@@ -142,6 +177,83 @@ pub fn check_note(file: &str, content: &str, known: &Known) -> Vec<Issue> {
         ));
     }
     issues
+}
+
+/// Riferimenti incrociati e citazioni di una riga (il codice è già stato tolto).
+fn check_references(file: &str, line: usize, text: &str, known: &Known, issues: &mut Vec<Issue>) {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut report = |key: String, issues: &mut Vec<Issue>| {
+        if !seen.insert(key.clone()) {
+            return;
+        }
+        if let Some((kind, name)) = key.split_once(':').filter(|(k, _)| {
+            matches!(*k, "fig" | "tab" | "eq")
+        }) {
+            if !known.labels.contains(&key) {
+                let missing = match kind {
+                    "eq" => format!("\\label{{eq:{name}}}"),
+                    _ => format!("{{#{kind}:{name}}}"),
+                };
+                issues.push(issue(
+                    file,
+                    line,
+                    Level::Error,
+                    format!("riferimento senza etichetta: @{key} (manca {missing})"),
+                ));
+            }
+            return;
+        }
+        match &known.bib_keys {
+            Some(keys) if !keys.contains(&key) => issues.push(issue(
+                file,
+                line,
+                Level::Error,
+                format!("citazione non trovata in refs.bib: @{key}"),
+            )),
+            None => issues.push(issue(
+                file,
+                line,
+                Level::Warning,
+                format!("citazione @{key} ma il progetto non ha refs.bib"),
+            )),
+            _ => {}
+        }
+    };
+    for group in CITE_GROUP_RE.captures_iter(text) {
+        for cap in CITE_KEY_RE.captures_iter(&group[1]) {
+            let key = cap[1].trim_end_matches(['.', ':', ',', ';']).to_string();
+            report(key, issues);
+        }
+    }
+    for cap in CROSSREF_RE.captures_iter(text) {
+        report(format!("{}:{}", &cap[1], &cap[2]), issues);
+    }
+}
+
+/// Etichette (`fig:`, `tab:`, `eq:`) definite nel testo di una nota.
+fn collect_labels(content: &str, labels: &mut HashSet<String>) {
+    for cap in LABEL_ATTR_RE.captures_iter(content) {
+        labels.insert(format!("{}:{}", &cap[1], &cap[2]));
+    }
+    for cap in LABEL_EQ_RE.captures_iter(content) {
+        labels.insert(format!("eq:{}", &cap[1]));
+    }
+}
+
+/// Chiavi delle voci di un file `.bib` (escluse `@comment`, `@string`, `@preamble`).
+pub fn bib_keys(text: &str) -> HashSet<String> {
+    BIB_ENTRY_RE
+        .captures_iter(text)
+        .filter(|c| !matches!(c[1].to_ascii_lowercase().as_str(), "comment" | "string" | "preamble"))
+        .map(|c| c[2].to_string())
+        .collect()
+}
+
+/// Chiavi di `refs.bib` nella radice del progetto, o `None` se il file non esiste.
+pub fn load_bib_keys(project: &Path) -> Option<HashSet<String>> {
+    fs::read_to_string(project.join("refs.bib"))
+        .ok()
+        .map(|text| bib_keys(&text))
 }
 
 /// Esamina tutte le note di una vault. `notes` sono (nome del file, contenuto).
@@ -273,10 +385,7 @@ pub fn load_vault(vault: &Path, images: &Path) -> Result<(Vec<(String, String)>,
         bail!("cartella delle note non trovata: {}", vault.display());
     }
     let mut notes = Vec::new();
-    let mut known = Known {
-        notes: HashSet::new(),
-        files: HashSet::new(),
-    };
+    let mut known = Known::default();
     let mut roots: Vec<PathBuf> = vec![vault.to_path_buf()];
     if images.is_dir() {
         roots.push(images.to_path_buf());
@@ -301,6 +410,7 @@ pub fn load_vault(vault: &Path, images: &Path) -> Result<(Vec<(String, String)>,
                 known.notes.insert(stem.to_ascii_lowercase());
                 let content = fs::read_to_string(entry.path())
                     .with_context(|| format!("impossibile leggere {}", entry.path().display()))?;
+                collect_labels(&content, &mut known.labels);
                 notes.push((name, content));
             }
         }
@@ -316,6 +426,15 @@ mod tests {
         Known {
             notes: notes.iter().map(|s| s.to_ascii_lowercase()).collect(),
             files: files.iter().map(|s| s.to_ascii_lowercase()).collect(),
+            ..Known::default()
+        }
+    }
+
+    fn with_labels(labels: &[&str], bib: Option<&[&str]>) -> Known {
+        Known {
+            labels: labels.iter().map(|s| s.to_string()).collect(),
+            bib_keys: bib.map(|b| b.iter().map(|s| s.to_string()).collect()),
+            ..Known::default()
         }
     }
 
@@ -397,6 +516,54 @@ mod tests {
     fn tags_list_form_in_frontmatter() {
         let text = "---\ntags:\n  - fisica\n  - \"lab\"\nautore: me\n---\nCorpo\n";
         assert_eq!(note_tags(text), vec!["fisica", "lab"]);
+    }
+
+    #[test]
+    fn reference_without_label_is_an_error_and_defined_one_is_fine() {
+        let k = with_labels(&["fig:logo", "eq:einstein"], None);
+        let ok = "# A\nVedi @fig:logo e @eq:einstein, anche [@fig:logo].\n";
+        assert!(check_note("A.md", ok, &k).is_empty());
+        let issues = check_note("A.md", "# A\nVedi @tab:manca e @eq:nulla.\n", &k);
+        let msgs: Vec<&str> = issues.iter().map(|i| i.message.as_str()).collect();
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+        assert!(msgs[0].contains("{#tab:manca}"), "{msgs:?}");
+        assert!(msgs[1].contains("\\label{eq:nulla}"), "{msgs:?}");
+        assert!(issues.iter().all(|i| i.level == Level::Error && i.line == 2));
+    }
+
+    #[test]
+    fn missing_citation_key_is_an_error() {
+        let k = with_labels(&[], Some(&["knuth84", "lamport94"]));
+        let ok = "# A\n[@knuth84] e [@knuth84; @lamport94, p. 3] e [see @lamport94].\n";
+        assert!(check_note("A.md", ok, &k).is_empty());
+        let issues = check_note("A.md", "# A\n[@knuth84; @sconosciuta].\n", &k);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(issues[0].message.contains("@sconosciuta"));
+    }
+
+    #[test]
+    fn citation_without_refs_bib_is_a_warning() {
+        let issues = check_note("A.md", "# A\n[@knuth84]\n", &with_labels(&[], None));
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].level, Level::Warning);
+    }
+
+    #[test]
+    fn emails_and_code_are_not_references() {
+        let k = with_labels(&[], Some(&[]));
+        let text = "# A\nScrivi a mario@unina.it o [a me@x.it]. `@fig:x` e `[@y]`.\n```\n@eq:z [@w]\n```\n";
+        assert!(check_note("A.md", text, &k).is_empty());
+    }
+
+    #[test]
+    fn labels_and_bib_keys_are_collected() {
+        let mut labels = HashSet::new();
+        collect_labels("![x](a.png){#fig:uno}\nTable: t {#tab:due}\n$$ a \\label{eq:tre} $$", &mut labels);
+        assert_eq!(labels.len(), 3);
+        assert!(labels.contains("fig:uno") && labels.contains("tab:due") && labels.contains("eq:tre"));
+        let keys = bib_keys("@comment{x,}\n@book{knuth84,\n title={T}}\n@Article {k2 ,\n}\n");
+        assert_eq!(keys.len(), 2, "{keys:?}");
+        assert!(keys.contains("knuth84") && keys.contains("k2"));
     }
 
     #[test]

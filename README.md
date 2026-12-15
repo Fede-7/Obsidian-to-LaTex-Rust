@@ -40,7 +40,7 @@ scripts/o2l-docker.sh build A4             # al posto di `o2l build A4`
 - TeX Live / MacTeX con `lualatex` e i pacchetti completi
 - Node.js ≥ 22.13 e npm (per `@mermaid-js/mermaid-cli`, installato in `src/latex/` alla prima build; se `mmdc` è già nel `PATH` o indicato nella variabile d'ambiente `MMDC`, non si installa nulla)
 
-`o2l doctor` esegue davvero ogni strumento e dice cosa non va, per esempio un `node` che non parte per una libreria mancante dopo un aggiornamento parziale del sistema, e rimanda a Docker se serve.
+`o2l doctor` esegue davvero ogni strumento e dice cosa non va, per esempio un `node` che non parte per una libreria mancante dopo un aggiornamento parziale del sistema, e rimanda a Docker se serve. Controlla anche `biber` (se c'è `refs.bib`) e `makeindex` (se le note hanno `\index{}`), solo quando servono.
 
 ## Struttura delle cartelle
 
@@ -88,7 +88,7 @@ o2l build                    # formati predefiniti: A4 e Screen (come l'original
 o2l build A4 B5J Print2Up    # formati a scelta: A4, Screen, B5J, Print2Up
 o2l build --watch            # ricompila a ogni modifica di note e file LaTeX
 o2l build --only "Nota"      # solo quelle note (o --tag esame): PDF parziale
-o2l check                    # controlla wikilink, immagini e titoli senza compilare
+o2l check                    # wikilink, immagini, titoli, @fig/@tab/@eq senza etichetta e citazioni assenti da refs.bib
 o2l export epub              # EPUB (o html) dalle stesse note
 
 o2l md-to-tex                      # MD_SOURCE_DIR -> CHAPTERS_DIR (solo note cambiate)
