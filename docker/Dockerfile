@@ -23,6 +23,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         texlive-luatex texlive-lang-italian texlive-latex-extra texlive-fonts-recommended \
         texlive-science texlive-pictures texlive-plain-generic latexmk \
+        texlive-bibtex-extra biber \
         fonts-noto-core fonts-noto-mono fonts-noto-cjk \
         chromium poppler-utils ca-certificates curl \
         graphviz plantuml librsvg2-bin \
