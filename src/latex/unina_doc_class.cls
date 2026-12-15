@@ -278,7 +278,7 @@
 \setlength\parindent{0pt}
 \setlength\emergencystretch{3em}   % codice inline lungo: niente sbordi, va a capo
 \setlength\parskip{0.35em}
-\numberwithin{equation}{section}
+\numberwithin{equation}{chapter}
 
 \fancypagestyle{plain}{%
   \fancyhf{}%

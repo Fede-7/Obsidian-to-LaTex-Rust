@@ -209,24 +209,49 @@ fn run_biber(cfg: &Config, workdir: &Path, path_env: &OsString, timeout: Duratio
     }
 }
 
-/// Quante figure e tabelle con didascalia ci sono nei capitoli: LaTeX scrive il
-/// file degli elenchi solo se `\listoffigures` è già nel documento, quindi il
-/// conteggio si fa prima, sui sorgenti `.tex` dei capitoli.
-fn count_captions(chapters: &Path) -> (usize, usize) {
+/// I file `.tex` dei capitoli che il documento `main` include con `\input{...}`,
+/// risolti dalla radice del progetto come fa TeX.
+fn included_chapters(cfg: &Config, main: &str) -> Vec<std::path::PathBuf> {
+    static INPUT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\input\{([^}]+)\}").unwrap());
+    let main_path = {
+        let p = Path::new(main);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            cfg.project_dir.join(p)
+        }
+    };
+    let Ok(text) = fs::read_to_string(&main_path) else {
+        return Vec::new();
+    };
+    INPUT
+        .captures_iter(&text)
+        .map(|c| {
+            let name = &c[1];
+            let file = if name.ends_with(".tex") {
+                name.to_string()
+            } else {
+                format!("{name}.tex")
+            };
+            cfg.project_dir.join(file)
+        })
+        // solo i capitoli veri (dentro chapters/), non altri \input del documento
+        .filter(|path| path.starts_with(&cfg.chapters_dir))
+        .collect()
+}
+
+/// Quante figure e tabelle con didascalia ci sono nei capitoli elencati.
+/// LaTeX scrive il file degli elenchi solo se `\listoffigures` è già nel documento,
+/// quindi il conteggio si fa prima, sui sorgenti `.tex`.
+fn count_captions(chapters: &[std::path::PathBuf]) -> (usize, usize) {
     static FIG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?s)\\begin\{figure\}.*?\\end\{figure\}").unwrap());
     static TAB: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?s)\\begin\{xltabular\}.*?\\end\{xltabular\}").unwrap());
-    let Ok(entries) = fs::read_dir(chapters) else {
-        return (0, 0);
-    };
     let (mut figs, mut tabs) = (0, 0);
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|e| e != "tex") {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(&path) else {
+    for path in chapters {
+        let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
         figs += FIG.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
@@ -236,8 +261,8 @@ fn count_captions(chapters: &Path) -> (usize, usize) {
 }
 
 /// Scrive `o2l_lists.tex`, letto dal documento dopo il sommario: contiene
-/// `\listoffigures` e `\listoftables` solo se ci sono didascalie.
-fn write_lists(workdir: &Path, chapters: &Path) -> Result<()> {
+/// `\listoffigures` e `\listoftables` solo se ci sono didascalie nei capitoli inclusi.
+fn write_lists(workdir: &Path, chapters: &[std::path::PathBuf]) -> Result<()> {
     let (figs, tabs) = count_captions(chapters);
     let mut body = String::new();
     if figs > 0 {
@@ -274,7 +299,7 @@ pub(super) fn compile_format(
     // dipendono dal contenuto: si ripuliscono solo i sorgenti temporanei
     remove_ext(&mermaid_dir, "mmd");
 
-    write_lists(&workdir, &cfg.chapters_dir)?;
+    write_lists(&workdir, &included_chapters(cfg, main))?;
 
     let mut previous = String::new();
     for pass in 1..=MAX_PASSES {

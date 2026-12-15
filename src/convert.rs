@@ -28,6 +28,7 @@ use serde_json::Value;
 use tracing::{debug, info, warn};
 
 use crate::{
+    build::acronyms::{parse_acronyms, ACRONYMS_FILE},
     cache::{sha256_hex, ChapterEntry, Manifest, CONVERSION_REVISION},
     filter, proc,
     text::escape_latex,
@@ -240,6 +241,8 @@ pub struct Converter {
     biblatex: bool,
     /// Impronta di tutto ciò che, oltre alla nota, influenza l'output.
     config_hash: String,
+    /// Voci `(sigla, descrizione)` da `acronyms.txt` (vuoto se il file manca).
+    glossary: Vec<(String, String)>,
     timeout: Duration,
 }
 
@@ -331,6 +334,9 @@ impl Converter {
         };
         let template_bytes = fs::read(&template)?;
         let biblatex = project_dir.join("refs.bib").is_file();
+        // il glossario cambia l'output delle note: il suo testo entra nell'impronta
+        let acronyms_text = fs::read_to_string(project_dir.join(ACRONYMS_FILE)).unwrap_or_default();
+        let glossary = parse_acronyms(&acronyms_text);
         let config_hash = sha256_hex(&[
             env!("CARGO_PKG_VERSION").as_bytes(),
             &CONVERSION_REVISION.to_le_bytes(),
@@ -338,6 +344,7 @@ impl Converter {
             MARKDOWN_FORMAT.as_bytes(),
             &template_bytes,
             if biblatex { b"biblatex".as_slice() } else { b"".as_slice() },
+            acronyms_text.as_bytes(),
         ]);
         debug!("{version}; impronta configurazione {}", &config_hash[..12]);
 
@@ -346,6 +353,7 @@ impl Converter {
             _tmp: tmp,
             biblatex,
             config_hash,
+            glossary,
             timeout,
         })
     }
@@ -390,8 +398,8 @@ impl Converter {
         )?;
         let mut doc: Value = serde_json::from_slice(&json).context("JSON di pandoc non valido")?;
 
-        // filtro: callout, aside, 2colum, immagini, codice
-        filter::apply(&mut doc);
+        // filtro: callout, aside, 2colum, immagini, codice, glossario
+        filter::apply_with_glossary(&mut doc, &self.glossary);
 
         // AST JSON -> LaTeX (su stdout: la scrittura su file la decidiamo noi)
         let mut args = vec![
@@ -403,7 +411,9 @@ impl Converter {
             "--table-of-contents".to_string(),
             "--toc-depth=2".to_string(),
         ];
-        if self.biblatex {
+        // con --biblatex Pandoc 3.9 scarta in silenzio il contenuto di una nota senza
+        // citazioni: l'opzione si passa solo se il documento ne ha
+        if self.biblatex && has_citation(&doc) {
             args.push("--biblatex".to_string());
         }
         let tex = self
@@ -712,5 +722,32 @@ mod tests {
         let stems: Vec<&str> = notes.iter().map(|n| n.stem.as_str()).collect();
         assert_eq!(stems, ["A.v2", "B"], "il punto nel nome non va perso");
         assert_eq!(broken, ["sparita"]);
+    }
+}
+
+/// Vero se nell'AST c'è almeno una citazione (`Cite`).
+fn has_citation(node: &Value) -> bool {
+    match node {
+        Value::Object(map) => {
+            map.get("t").and_then(Value::as_str) == Some("Cite")
+                || map.values().any(has_citation)
+        }
+        Value::Array(items) => items.iter().any(has_citation),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod citation_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn detects_cite_nodes_at_any_depth() {
+        let with = json!({"blocks":[{"t":"Para","c":[{"t":"Cite","c":[]}]}]});
+        let without = json!({"blocks":[{"t":"Header","c":[1,["a",[],[]],[]]}]});
+        assert!(has_citation(&with));
+        assert!(!has_citation(&without));
     }
 }

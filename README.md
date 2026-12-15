@@ -185,7 +185,7 @@ Il LaTeX di queste estensioni è in `src/latex/o2l_layout.tex`, caricato da `o2l
 
 **Ordine dei capitoli.** Se nella radice c'è `order.txt` (un nome per riga, con o senza `.md`, `#` per i commenti), i capitoli seguono il suo ordine; gli altri vengono dopo in ordine alfabetico. Con `order.txt` la modalità "capitoli automatici" è attiva e `main.tex` non viene usato per l'elenco dei capitoli.
 
-**Frontespizio da `metadata.yaml`.** Nella radice un file con coppie `chiave: valore` su una riga (senza liste né blocchi multilinea; virgolette opzionali): `title`, `year`, `university`, `uniname`, `author`, `supervisor`, `matricola`, `keywords`, `abstract`. Con `supervisor` si stampa la pagina del relatore, con `abstract` la pagina dell'estratto e le parole chiave. Le chiavi assenti restano ai valori di default di `main.tex`. Esempio:
+**Frontespizio da `metadata.yaml`.** Nella radice un file YAML con le chiavi seguenti (liste per più relatori o più parole chiave, blocchi multilinea come `abstract: |`; i ritorni a capo diventano spazi; se il YAML non è valido si legge il vecchio formato a riga singola): `title`, `year`, `university`, `uniname`, `author`, `supervisor`, `matricola`, `keywords`, `abstract`. Con `supervisor` si stampa la pagina del relatore, con `abstract` la pagina dell'estratto e le parole chiave. Le chiavi assenti restano ai valori di default di `main.tex`. Esempio:
 
 ```yaml
 title: Tesi di prova
@@ -199,7 +199,7 @@ abstract: Un riassunto di una riga.
 
 **Appendici.** Una nota con `appendix: true` nel frontmatter inizia la parte degli appendici (`\appendix`, capitoli lettera A, B...). Mettila in fondo con `order.txt`: tutto ciò che viene dopo resta negli appendici.
 
-**Elenco delle abbreviazioni.** Nella radice un file `acronyms.txt` con una voce per riga, `SIGLA = descrizione` (`#` per i commenti). Viene stampato come capitolo non numerato dopo il sommario e gli elenchi. Le sigle non vengono sostituite nel testo: l'elenco è solo una tabella.
+**Elenco delle abbreviazioni.** Nella radice un file `acronyms.txt` con una voce per riga, `SIGLA = descrizione` (`#` per i commenti). Viene stampato come capitolo non numerato dopo il sommario e gli elenchi. Nel testo, alla prima comparsa di ogni sigla in ogni nota, la sigla diventa `descrizione (SIGLA)` (es. `Large Language Model (LLM)`); le comparse successive restano `SIGLA`. La sostituzione riguarda solo il testo normale: titoli, didascalie, codice e formule restano invariati. Cambiare `acronyms.txt` ricostruisce tutte le note.
 
 **Indice analitico.** Scrivi `\index{termine}` direttamente nel Markdown (dopo il termine, senza spazi prima). Se il documento ha voci, `o2l` esegue `makeindex` dopo la prima passata e stampa l'indice in fondo al documento. Senza `makeindex` installato la build prosegue con un avviso e senza indice. Su Debian/Ubuntu: `sudo apt install texlive-binaries` (già incluso nei pacchetti TeX completi).
 

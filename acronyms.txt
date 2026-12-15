@@ -1,0 +1,4 @@
+# SIGLA = descrizione
+LLM = Large Language Model
+RAG = Retrieval-Augmented Generation
+PDF = Portable Document Format

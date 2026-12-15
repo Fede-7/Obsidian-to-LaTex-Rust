@@ -1,0 +1,11 @@
+title: Guida a o2l
+year: 2026
+author: Autore di esempio
+supervisor:
+  - Prof. Relatore di esempio
+  - Prof.ssa Correlatrice di esempio
+matricola: 000000
+keywords: [Obsidian, LaTeX, Pandoc, Rust]
+abstract: |
+  Documento di esempio che mostra tutta la sintassi supportata da o2l:
+  callout, figure, tabelle, formule, diagrammi, bibliografia, indice, appendici.
