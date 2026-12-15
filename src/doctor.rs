@@ -248,6 +248,72 @@ fn check_diagram_tools(cfg: &Config) -> Vec<Check> {
     ]
 }
 
+/// Strumento richiesto solo se il progetto lo usa. Con `args` si esegue il programma
+/// (solo se serve); con `None` si controlla solo che sia nel `PATH` (per gli strumenti
+/// senza un'opzione di versione, come `makeindex`).
+fn check_needed(
+    name: &'static str,
+    used: bool,
+    program: &str,
+    args: Option<&[&str]>,
+    absent: &str,
+    present: &str,
+    hint: &str,
+) -> Check {
+    if !used {
+        return Check::ok(name, format!("non serve ({absent})"));
+    }
+    let found = match args {
+        Some(args) => first_line(program.as_ref(), args),
+        None => which::which(program)
+            .map(|path| path.display().to_string())
+            .map_err(|_| format!("{program} non trovato nel PATH")),
+    };
+    match found {
+        Ok(line) => Check::ok(name, line),
+        Err(e) => Check::fail(name, format!("{e} ({present})"), format!("{hint} {DOCKER_HINT}")),
+    }
+}
+
+/// Vero se qualche nota contiene il testo indicato.
+fn notes_contain(dir: &Path, needle: &str) -> bool {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .any(|text| text.contains(needle))
+}
+
+/// `biber` (bibliografia) e `makeindex` (indice analitico), solo se il progetto li usa.
+fn check_latex_tools(cfg: &Config) -> Vec<Check> {
+    let has_bib = cfg.project_dir.join("refs.bib").is_file();
+    let has_index = cfg
+        .obsidian_dir()
+        .ok()
+        .is_some_and(|dir| notes_contain(&dir, "\\index{"));
+    vec![
+        check_needed(
+            "biber",
+            has_bib,
+            "biber",
+            Some(&["--version"]),
+            "nessun refs.bib",
+            "il progetto ha refs.bib",
+            "Installa biber (pacchetti biber e texlive-bibtex-extra).",
+        ),
+        check_needed(
+            "makeindex",
+            has_index,
+            "makeindex",
+            None,
+            "nessun \\index{} nelle note",
+            "le note hanno \\index{}",
+            "Installa makeindex (incluso in TeX Live).",
+        ),
+    ]
+}
+
 fn check_project(cfg: &Config) -> Vec<Check> {
     let mut out = Vec::new();
     let dir = |label: &'static str, path: &Path, hint: &str, fail: bool| {
@@ -303,6 +369,7 @@ pub fn run_checks(cfg: &Config) -> Vec<Check> {
     let mut checks = vec![check_pandoc(), check_lualatex(), node];
     checks.push(check_mermaid(cfg, node_ok));
     checks.extend(check_diagram_tools(cfg));
+    checks.extend(check_latex_tools(cfg));
     checks.extend(check_project(cfg));
     checks
 }
@@ -332,6 +399,8 @@ pub fn report(checks: &[Check]) -> bool {
             "graphviz",
             "plantuml",
             "rsvg-convert",
+            "biber",
+            "makeindex",
         ];
         let tool_failed = checks
             .iter()
@@ -371,6 +440,30 @@ mod tests {
         std::fs::write(dir.path().join("c.md"), "  ```dot\ndigraph{}\n```\n").unwrap();
         assert!(notes_use_fence(dir.path(), &["dot", "graphviz"]));
         assert!(!notes_use_fence(dir.path(), &["plantuml"]));
+    }
+
+    #[test]
+    fn unused_tool_is_not_run_and_missing_used_tool_fails() {
+        let unused = check_needed("x", false, "o2l-inesistente", Some(&[]), "nessuno", "c'è", "Installa x.");
+        assert_eq!(unused.status, Status::Ok);
+        assert!(unused.detail.contains("non serve"));
+        let used = check_needed("x", true, "o2l-inesistente", Some(&[]), "nessuno", "c'è", "Installa x.");
+        assert_eq!(used.status, Status::Fail);
+        assert!(used.hint.unwrap().contains("Installa x."));
+        // senza argomenti si cerca nel PATH: `sh` c'è, uno strumento inventato no
+        assert_eq!(check_needed("x", true, "sh", None, "n", "p", "h").status, Status::Ok);
+        let missing = check_needed("x", true, "o2l-inesistente", None, "n", "p", "h");
+        assert_eq!(missing.status, Status::Fail);
+        assert!(missing.detail.contains("non trovato"));
+    }
+
+    #[test]
+    fn finds_index_marks_in_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "testo").unwrap();
+        assert!(!notes_contain(dir.path(), "\\index{"));
+        std::fs::write(dir.path().join("b.md"), "voce\\index{x}").unwrap();
+        assert!(notes_contain(dir.path(), "\\index{"));
     }
 
     #[test]
