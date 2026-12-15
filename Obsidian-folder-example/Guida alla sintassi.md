@@ -8,7 +8,7 @@ Questo documento mostra tutta la sintassi supportata da **Obsidian-to-LaTeX**: o
 ## Sezione
 ### Sottosezione
 
-Il testo normale va a capo con una riga vuota. Evidenziato con accenti: ==perché è già così, più o meno==. **Grassetto**, *corsivo*, ***grassetto e corsivo***, ~~barrato~~, ==evidenziato== e `codice inline`.
+Il testo normale va a capo con una riga vuota. **Grassetto**, *corsivo*, ***grassetto e corsivo***, ~~barrato~~, ==evidenziato== e `codice inline`.
 
 ## Liste
 
@@ -52,9 +52,6 @@ Ogni callout è un blocco `> [!tipo] Titolo facoltativo`. Il colore e la cornice
 
 > [!example] Esempio
 > Testo di un esempio.
-
-> [!esempio]
-> Stesso tipo, con il nome in italiano.
 
 > [!warning] Attenzione
 > Avvertimento.
@@ -107,19 +104,15 @@ Due colonne della stessa larghezza, separate da `---`.
 > ---
 > Colonna destra: un testo più lungo che va a capo.
 
-## Immagini
-
-![Immagine con didascalia|80](logo.png)
+## Immagini e figure
 
 ![[logo.png|200]]
 
-La larghezza in pixel (`|80`, `|200`) è facoltativa.
-
-## Figure, didascalie e riferimenti
+La larghezza in pixel (`|200`) è facoltativa. Con il testo alternativo si ottiene una figura con didascalia (la parte dopo `|` è la larghezza) e l'etichetta si scrive con `{#fig:nome}`:
 
 ![Il logo del progetto|120](logo.png){#fig:logo}
 
-La didascalia è il testo alternativo (la parte dopo `|` è la larghezza in px) e l'etichetta si scrive con `{#fig:nome}`. Il riferimento `@fig:nome` diventa il numero: come mostra @fig:logo.
+Il riferimento `@fig:nome` diventa il numero: come mostra @fig:logo.
 
 ## Codice
 
@@ -166,7 +159,7 @@ $$
 \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 $$
 
-Un'equazione numerata ha `\label{eq:nome}` nel blocco e si richiama con `@eq:nome`:
+Un'equazione numerata ha `\label{eq:nome}` nel blocco, è numerata per capitolo (1.1, 1.2, …) e si richiama con `@eq:nome`:
 
 $$
 E = mc^2 \label{eq:einstein}
@@ -230,12 +223,16 @@ Con un file `refs.bib` nella radice del progetto si cita con la sintassi di Pand
 
 Scrivendo `\index{termine}` nel testo si crea una voce dell'indice analitico: qui ad esempio il termine callout\index{callout} e il termine Mermaid\index{Mermaid}. L'indice viene stampato in fondo al documento.
 
-## Frontespizio, abbreviazioni e appendici
+## Glossario delle sigle
+
+Ogni sigla di `acronyms.txt` si scrive nel testo come sigla semplice: alla prima comparsa in una nota diventa `descrizione (SIGLA)`, poi resta la sigla. Qui un LLM usato con un sistema RAG: la seconda volta si legge solo LLM. Titoli, didascalie, codice e formule non vengono toccati.
+
+## Frontespizio, appendici e ordine
 
 Questi dati stanno in file nella radice del progetto, non nelle note:
 
-- `metadata.yaml`: titolo, anno, autore, relatore, matricola, parole chiave e abstract del frontespizio.
-- `acronyms.txt`: una riga `SIGLA = descrizione` per l'elenco delle abbreviazioni (ad esempio LLM, RAG).
+- `metadata.yaml`: file YAML con titolo, anno, autore, matricola, parole chiave e abstract del frontespizio. Relatori e parole chiave possono essere liste, l'abstract un blocco `abstract: |` su più righe.
+- `acronyms.txt`: una riga `SIGLA = descrizione`, per il glossario nel testo e per l'elenco delle abbreviazioni.
 - `order.txt`: l'ordine dei capitoli, un nome di nota per riga.
 
 Una nota con `appendix: true` nel frontmatter inizia gli appendici: l'esempio ne ha uno, *Appendice*.

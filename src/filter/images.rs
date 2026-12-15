@@ -32,14 +32,15 @@ fn parse_dimensions(text: &str) -> Option<(String, Option<String>)> {
     NUM_RE.captures(&clean).map(|c| (c[1].to_string(), None))
 }
 
-/// Testo "grezzo" della didascalia: solo i nodi con un campo testo
-/// (`Str`, `Code`, `Math`, `RawInline`), come `inline.text` nel filtro Lua.
+/// Testo "grezzo" della didascalia: i nodi con un campo testo (`Str`, `Code`,
+/// `Math`, `RawInline`) e gli spazi tra le parole.
 fn caption_text(caption: &[Value]) -> String {
     let mut out = String::new();
     for inline in caption {
         let c = inline.get("c");
         match node_type(inline) {
             "Str" => out.push_str(c.and_then(Value::as_str).unwrap_or("")),
+            "Space" | "SoftBreak" | "LineBreak" => out.push(' '),
             "Code" | "Math" | "RawInline" => out.push_str(
                 c.and_then(|c| c.get(1))
                     .and_then(Value::as_str)
@@ -255,6 +256,14 @@ mod tests {
         let out = image(&img("alt", "")).unwrap();
         let tex = out[0]["c"][1].as_str().unwrap();
         assert!(tex.contains("[keepaspectratio]"), "{tex}");
+    }
+
+    #[test]
+    fn caption_keeps_spaces_between_words() {
+        let node = json!({"t":"Image","c":[["fig:x",[],[]],
+            [{"t":"Str","c":"Il"},{"t":"Space"},{"t":"Str","c":"logo|120"}],["x.png",""]]});
+        let tex = image(&node).map(|v| format!("{v:?}")).unwrap_or_default();
+        assert!(tex.contains("\\\\caption{Il logo}"), "{tex}");
     }
 
     #[test]

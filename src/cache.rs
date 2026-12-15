@@ -29,8 +29,8 @@ pub const MANIFEST_FORMAT: u32 = 2;
 /// senza che cambi la versione del pacchetto.
 /// Da incrementare quando cambia il modo di convertire (filtro, opzioni Pandoc):
 /// invalida le note già convertite. Versione 2: riferimenti @fig/@tab/@eq come Cite,
-/// --biblatex solo con citazioni.
-pub const CONVERSION_REVISION: u32 = 2;
+/// --biblatex solo con citazioni. Versione 3: spazi nelle didascalie delle figure.
+pub const CONVERSION_REVISION: u32 = 3;
 
 /// SHA-256 esadecimale della concatenazione delle parti, separate da un byte nullo.
 pub fn sha256_hex(parts: &[&[u8]]) -> String {
