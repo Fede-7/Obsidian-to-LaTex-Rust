@@ -152,12 +152,7 @@ pub(super) fn crossref(node: &Value) -> Option<Vec<Value>> {
         if whole.start() > last {
             out.push(json!({"t": "Str", "c": &text[last..whole.start()]}));
         }
-        let reference = match kind {
-            "fig" => format!("Figura~\\ref{{{label}}}"),
-            "tab" => format!("Tabella~\\ref{{{label}}}"),
-            _ => format!("(\\ref{{{label}}})"),
-        };
-        out.push(raw_inline(reference));
+        out.push(raw_inline(ref_tex(kind, &label)));
         last = whole.end();
     }
     if out.is_empty() {
@@ -182,11 +177,7 @@ pub(super) fn crossref_cite(node: &Value) -> Option<Vec<Value>> {
         let id = cit.get("citationId")?.as_str()?;
         let m = REF_ID_RE.captures(id)?;
         let label = format!("{}:{}", &m[1], &m[2]);
-        refs.push(match &m[1] {
-            "fig" => format!("Figura~\\ref{{{label}}}"),
-            "tab" => format!("Tabella~\\ref{{{label}}}"),
-            _ => format!("(\\ref{{{label}}})"),
-        });
+        refs.push(ref_tex(&m[1], &label));
     }
     if refs.is_empty() {
         return None;
@@ -194,12 +185,23 @@ pub(super) fn crossref_cite(node: &Value) -> Option<Vec<Value>> {
     Some(vec![raw_inline(refs.join(", "))])
 }
 
-static REF_ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(fig|tab|eq):([A-Za-z0-9_-]+)$").unwrap());
+/// Testo LaTeX di un riferimento: figure e tabelle col numero, equazioni tra parentesi,
+/// sezioni col titolo (le sezioni non sono numerate, quindi `\nameref`).
+fn ref_tex(kind: &str, label: &str) -> String {
+    match kind {
+        "fig" => format!("Figura~\\ref{{{label}}}"),
+        "tab" => format!("Tabella~\\ref{{{label}}}"),
+        "sec" => format!("Sezione~«\\nameref{{{label}}}»"),
+        _ => format!("(\\ref{{{label}}})"),
+    }
+}
 
-/// `@fig:nome` / `@tab:nome` / `@eq:nome` (il nome: lettere, cifre, `_` e `-`).
+static REF_ID_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(fig|tab|eq|sec):([A-Za-z0-9_-]+)$").unwrap());
+
+/// `@fig:nome` / `@tab:nome` / `@eq:nome` / `@sec:nome` (il nome: lettere, cifre, `_` e `-`).
 static REF_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"@(fig|tab|eq):([A-Za-z0-9_-]+)").unwrap());
+    LazyLock::new(|| Regex::new(r"@(fig|tab|eq|sec):([A-Za-z0-9_-]+)").unwrap());
 
 /// `Image` dentro un contenitore (colonna, riquadro): niente `figure`, che LaTeX
 /// non ammette dentro un `minipage`/`tcolorbox` ("Not in outer par mode").
@@ -285,6 +287,16 @@ mod tests {
         let tab = crossref(&json!({"t":"Str","c":"@tab:dati"})).unwrap();
         assert_eq!(tab[0]["c"][1], "Tabella~\\ref{tab:dati}");
         assert!(crossref(&json!({"t":"Str","c":"nessun riferimento"})).is_none());
+    }
+
+    #[test]
+    fn section_reference_uses_the_title() {
+        let node = json!({"t":"Str","c":"@sec:intro."});
+        let out = crossref(&node).unwrap();
+        assert_eq!(out[0]["c"][1], "Sezione~«\\nameref{sec:intro}»");
+        let cite = json!({"t":"Cite","c":[[{"citationId":"sec:intro","citationPrefix":[],"citationSuffix":[],"citationMode":{"t":"AuthorInText"},"citationNoteNum":0,"citationHash":0}],[]]});
+        let out = crossref_cite(&cite).unwrap();
+        assert_eq!(out[0]["c"][1], "Sezione~«\\nameref{sec:intro}»");
     }
 
     #[test]
