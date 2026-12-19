@@ -361,6 +361,10 @@ fn md_to_tex(
         &cfg.project_dir,
         Duration::from_secs(args.timeout),
     )?;
+    if input.is_none() {
+        // senza collegamenti in MD_SOURCE_DIR una prima esecuzione non troverebbe le note
+        build::link_notes(cfg)?;
+    }
     let input = input.unwrap_or_else(|| cfg.md_dir.clone());
 
     if input.is_dir() {

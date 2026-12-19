@@ -15,6 +15,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use regex::Regex;
 
 use crate::{
+    assets,
+    build::link_notes,
     config::Config,
     convert::{fix_callout_tables, list_notes, MARKDOWN_FORMAT},
     proc,
@@ -57,6 +59,29 @@ pub struct ExportOptions {
 static CALLOUT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*>\s*)\[!([\w-]+)\]\s*(.*)$").unwrap());
 
+/// `![[file.png|200]]` e `![](percorso)` (le seconde non remote).
+static WIKI_IMG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[\[([^\]|#]+)").unwrap());
+static MD_IMG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(([^)\s]+)").unwrap());
+
+/// Nomi delle immagini citate nel markdown (da cercare nella vault).
+fn image_names(markdown: &str) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for cap in WIKI_IMG_RE.captures_iter(markdown) {
+        names.insert(cap[1].trim().to_string());
+    }
+    for cap in MD_IMG_RE.captures_iter(markdown) {
+        let target = cap[1].trim();
+        if !target.starts_with("http://")
+            && !target.starts_with("https://")
+            && !target.starts_with("data:")
+        {
+            names.insert(target.to_string());
+        }
+    }
+    names.into_iter().collect()
+}
+
 /// Scrive l'esportazione in `output` e restituisce il suo percorso.
 pub fn export(
     cfg: &Config,
@@ -64,6 +89,8 @@ pub fn export(
     output: &Path,
     timeout: std::time::Duration,
 ) -> Result<PathBuf> {
+    // come nella build: collega le note del vault in MD_SOURCE_DIR prima di leggerle
+    link_notes(cfg)?;
     let (notes, _broken) = list_notes(&cfg.md_dir)?;
     if let Some(missing) = opts
         .select
@@ -86,6 +113,12 @@ pub fn export(
             .with_context(|| format!("impossibile leggere {}", note.path.display()))?;
         markdown.push_str(&prepare(&text));
         markdown.push_str("\n\n");
+    }
+
+    let names = image_names(&markdown);
+    if let Ok(vault) = cfg.obsidian_dir() {
+        assets::materialize(&cfg.images_dir, &names, &vault)
+            .context("impossibile copiare le immagini dalla vault")?;
     }
 
     let resources = env::join_paths([&cfg.images_dir, &cfg.md_dir, &cfg.cover_dir])

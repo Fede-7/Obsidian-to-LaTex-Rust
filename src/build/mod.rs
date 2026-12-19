@@ -18,12 +18,12 @@ use crate::{
     convert::{Converter, NotesFailed},
 };
 
+pub mod acronyms;
 mod auto_chapters;
 mod figures;
-pub mod acronyms;
 mod latex;
-mod metadata;
 mod mermaid;
+mod metadata;
 mod options;
 mod vault;
 
@@ -130,7 +130,10 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
         let up_to_date = !opts.force
             && !opts.convert.force
             && pdf.is_file()
-            && manifest.builds.get(&name).is_some_and(|f| *f == fingerprint);
+            && manifest
+                .builds
+                .get(&name)
+                .is_some_and(|f| *f == fingerprint);
         if up_to_date {
             info!("Formato {fmt}: invariato, PDF già aggiornato");
             result.skipped.push(fmt.clone());
@@ -157,9 +160,10 @@ pub fn run(cfg: &Config, opts: &BuildOptions) -> Result<BuildReport> {
     }
 
     // main.pdf = primo formato richiesto
-    let first = cfg
-        .pdf_dir
-        .join(format!("{}.pdf", options::output_name(&formats[0], opts.draft)));
+    let first = cfg.pdf_dir.join(format!(
+        "{}.pdf",
+        options::output_name(&formats[0], opts.draft)
+    ));
     fs::copy(&first, cfg.project_dir.join("main.pdf"))
         .with_context(|| format!("impossibile copiare {}", first.display()))?;
 

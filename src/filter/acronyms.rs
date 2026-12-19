@@ -15,7 +15,15 @@ use crate::text::node_type;
 
 /// Nodi di cui non si tocca il contenuto (titoli, didascalie, codice, formule).
 const SKIP: &[&str] = &[
-    "Header", "Code", "CodeBlock", "RawInline", "RawBlock", "Math", "Image", "Figure", "Table",
+    "Header",
+    "Code",
+    "CodeBlock",
+    "RawInline",
+    "RawBlock",
+    "Math",
+    "Image",
+    "Figure",
+    "Table",
 ];
 
 /// Applica il glossario all'intero corpo del documento (non ai metadati).
@@ -40,7 +48,12 @@ fn pattern(glossary: &[(String, String)]) -> Option<Regex> {
     Regex::new(&format!(r"\b(?:{})\b", alternatives.join("|"))).ok()
 }
 
-fn visit(v: &mut Value, glossary: &[(String, String)], pattern: &Regex, seen: &mut HashSet<String>) {
+fn visit(
+    v: &mut Value,
+    glossary: &[(String, String)],
+    pattern: &Regex,
+    seen: &mut HashSet<String>,
+) {
     match v {
         Value::Array(items) => {
             let mut out = Vec::with_capacity(items.len());
@@ -152,8 +165,15 @@ mod tests {
     #[test]
     fn first_occurrence_is_expanded_then_only_the_sigla() {
         let mut d = doc(vec![para(vec![
-            word("Un"), json!({"t":"Space"}), word("LLM"), json!({"t":"Space"}),
-            word("e"), json!({"t":"Space"}), word("poi"), json!({"t":"Space"}), word("LLM"),
+            word("Un"),
+            json!({"t":"Space"}),
+            word("LLM"),
+            json!({"t":"Space"}),
+            word("e"),
+            json!({"t":"Space"}),
+            word("poi"),
+            json!({"t":"Space"}),
+            word("LLM"),
         ])]);
         acronyms(&mut d, &glossary());
         assert_eq!(
@@ -164,9 +184,16 @@ mod tests {
 
     #[test]
     fn match_only_whole_words_and_keeps_punctuation() {
-        let mut d = doc(vec![para(vec![word("LLMs"), json!({"t":"Space"}), word("(RAG).")])]);
+        let mut d = doc(vec![para(vec![
+            word("LLMs"),
+            json!({"t":"Space"}),
+            word("(RAG)."),
+        ])]);
         acronyms(&mut d, &glossary());
-        assert_eq!(flat(&d["blocks"][0]), "LLMs (Retrieval-Augmented Generation (RAG)).");
+        assert_eq!(
+            flat(&d["blocks"][0]),
+            "LLMs (Retrieval-Augmented Generation (RAG))."
+        );
     }
 
     #[test]
@@ -175,8 +202,14 @@ mod tests {
         let mut second = doc(vec![para(vec![word("RAG")])]);
         acronyms(&mut first, &glossary());
         acronyms(&mut second, &glossary());
-        assert_eq!(flat(&first["blocks"][0]), "Retrieval-Augmented Generation (RAG)");
-        assert_eq!(flat(&second["blocks"][0]), "Retrieval-Augmented Generation (RAG)");
+        assert_eq!(
+            flat(&first["blocks"][0]),
+            "Retrieval-Augmented Generation (RAG)"
+        );
+        assert_eq!(
+            flat(&second["blocks"][0]),
+            "Retrieval-Augmented Generation (RAG)"
+        );
     }
 
     #[test]
@@ -187,7 +220,13 @@ mod tests {
         let image = json!({"t":"Image","c":[["",[],[]],[word("LLM")],["x.png",""]]});
         let mut d = doc(vec![
             header,
-            para(vec![code, json!({"t":"Space"}), math, json!({"t":"Space"}), image]),
+            para(vec![
+                code,
+                json!({"t":"Space"}),
+                math,
+                json!({"t":"Space"}),
+                image,
+            ]),
         ]);
         acronyms(&mut d, &glossary());
         assert_eq!(d["blocks"][0]["c"][2][0]["c"], "LLM");

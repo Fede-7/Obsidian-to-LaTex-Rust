@@ -26,10 +26,14 @@ mod tests {
 
     #[test]
     fn flagged_note_starts_with_guarded_appendix_command() {
-        let mut doc = json!({"meta":{"appendix":{"t":"MetaBool","c":true}},"blocks":[{"t":"Para","c":[]}]});
+        let mut doc =
+            json!({"meta":{"appendix":{"t":"MetaBool","c":true}},"blocks":[{"t":"Para","c":[]}]});
         appendix(&mut doc);
         assert_eq!(doc["blocks"][0]["t"], "RawBlock");
-        assert!(doc["blocks"][0]["c"][1].as_str().unwrap().contains("\\appendix"));
+        assert!(doc["blocks"][0]["c"][1]
+            .as_str()
+            .unwrap()
+            .contains("\\appendix"));
     }
 
     #[test]

@@ -20,10 +20,10 @@ pub mod langs;
 use callout::callout;
 use code::{code, custom_languages, diagram_env, diagram_latex};
 use frontmatter::frontmatter;
-mod aside;
-mod columns;
 mod acronyms;
 mod appendix;
+mod aside;
+mod columns;
 mod equations;
 
 use aside::aside;
@@ -31,6 +31,7 @@ pub use aside::aside_size;
 use columns::two_columns;
 use images::{crossref, crossref_cite, image, safe_images, webp_to_png};
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -63,6 +64,27 @@ pub fn apply_with_glossary(doc: &mut Value, glossary: &[(String, String)]) {
     acronyms::acronyms(doc, glossary);
     walk_pass(doc, &mut callout);
     walk_pass(doc, &mut |node| code(node, &custom));
+}
+
+/// Sostituisce le citazioni Pandoc il cui id non è in `keys` con il loro testo
+/// originale (`c[1]`): per esempio `@Service` di Angular non è una citazione.
+pub fn drop_unknown_citations(doc: &mut Value, keys: &HashSet<String>) {
+    walk_pass(doc, &mut |node| {
+        if node_type(node) != "Cite" {
+            return None;
+        }
+        let c = node.get("c")?;
+        let citations = c.get(0)?.as_array()?;
+        let known = citations.iter().any(|cite| {
+            cite.get("citationId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| keys.contains(id))
+        });
+        if known {
+            return None;
+        }
+        c.get(1).and_then(Value::as_array).cloned()
+    });
 }
 
 // ============================================================
@@ -141,4 +163,28 @@ pub(super) fn quote_parts(node: &Value) -> Option<(&Vec<Value>, &Vec<Value>)> {
         return None;
     }
     Some((content, inlines))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn unknown_citations_become_plain_text() {
+        let mut doc = json!({"blocks":[{"t":"Para","c":[
+            {"t":"Str","c":"Il"},
+            {"t":"Space"},
+            {"t":"Cite","c":[[{"citationId":"Service","citationMode":{"t":"AuthorInText"}}],[{"t":"Str","c":"@Service"}]]},
+            {"t":"Space"},
+            {"t":"Cite","c":[[{"citationId":"knuth84","citationMode":{"t":"NormalCitation"}}],[{"t":"Str","c":"[@knuth84]"}]]}
+        ]}]});
+        let keys: HashSet<String> = ["knuth84".to_string()].into_iter().collect();
+        drop_unknown_citations(&mut doc, &keys);
+        let inlines = doc["blocks"][0]["c"].as_array().unwrap();
+        let kinds: Vec<&str> = inlines.iter().map(node_type).collect();
+        assert_eq!(kinds, ["Str", "Space", "Str", "Space", "Cite"]);
+        assert_eq!(inlines[2]["c"], "@Service");
+    }
 }

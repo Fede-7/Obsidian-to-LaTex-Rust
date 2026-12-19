@@ -49,7 +49,11 @@ fn scalar(y: &Yaml) -> Option<String> {
 /// Valore YAML come testo su una riga: liste unite da virgole, a capo in spazi.
 fn value(y: &Yaml) -> Option<String> {
     let text = match y {
-        Yaml::Array(items) => items.iter().filter_map(scalar).collect::<Vec<_>>().join(", "),
+        Yaml::Array(items) => items
+            .iter()
+            .filter_map(scalar)
+            .collect::<Vec<_>>()
+            .join(", "),
         other => scalar(other)?,
     };
     Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -98,7 +102,9 @@ pub fn metadata_tex(pairs: &[(String, String)]) -> String {
     def(&mut out, "documentUniName", get("uniname"));
     if let Some(author) = get("author") {
         out.push_str(&format!("\\gdef\\author{{{author}}}\n"));
-        out.push_str(&format!("\\gdef\\xauthors{{\\hi{{\\iuser{{{author}}}}}}}\n"));
+        out.push_str(&format!(
+            "\\gdef\\xauthors{{\\hi{{\\iuser{{{author}}}}}}}\n"
+        ));
     }
     def(&mut out, "ubsupervisor", get("supervisor"));
     def(&mut out, "ubmatricola", get("matricola"));
@@ -125,7 +131,8 @@ mod tests {
 
     #[test]
     fn parses_flat_keys_and_strips_quotes() {
-        let pairs = parse_metadata("# commento\nTitle: \"Tesi & co\"\nyear: 2026\n\nauthor: 'Mario'\n");
+        let pairs =
+            parse_metadata("# commento\nTitle: \"Tesi & co\"\nyear: 2026\n\nauthor: 'Mario'\n");
         assert_eq!(pairs[0], ("title".to_string(), "Tesi & co".to_string()));
         assert_eq!(pairs[1], ("year".to_string(), "2026".to_string()));
         assert_eq!(pairs[2], ("author".to_string(), "Mario".to_string()));
@@ -135,7 +142,12 @@ mod tests {
     fn yaml_lists_numbers_and_multiline_abstract() {
         let text = "title: \"Tesi: parte 2\"\nyear: 2026\nsupervisor:\n  - Prof. Uno\n  - Prof. Due\nkeywords: [Rust, LaTeX]\nabstract: |\n  Prima riga\n  seconda riga\n\n  terza\n";
         let pairs = parse_metadata(text);
-        let get = |k: &str| pairs.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+        let get = |k: &str| {
+            pairs
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
         assert_eq!(get("title"), Some("Tesi: parte 2"));
         assert_eq!(get("year"), Some("2026"));
         assert_eq!(get("supervisor"), Some("Prof. Uno, Prof. Due"));
@@ -146,7 +158,10 @@ mod tests {
     #[test]
     fn invalid_yaml_falls_back_to_one_line_pairs() {
         let pairs = parse_metadata("title: a: b: c\n[non chiuso\nauthor: 'Mario'\n");
-        assert!(pairs.contains(&("author".to_string(), "Mario".to_string())), "{pairs:?}");
+        assert!(
+            pairs.contains(&("author".to_string(), "Mario".to_string())),
+            "{pairs:?}"
+        );
     }
 
     #[test]
@@ -154,7 +169,10 @@ mod tests {
         let tex = metadata_tex(&parse_metadata("title: 50% di Rust\nauthor: Mario Rossi\n"));
         assert!(tex.contains("\\gdef\\documentname{50\\% di Rust}"), "{tex}");
         assert!(tex.contains("\\gdef\\author{Mario Rossi}"), "{tex}");
-        assert!(tex.contains("\\gdef\\xauthors{\\hi{\\iuser{Mario Rossi}}}"), "{tex}");
+        assert!(
+            tex.contains("\\gdef\\xauthors{\\hi{\\iuser{Mario Rossi}}}"),
+            "{tex}"
+        );
         assert!(!tex.contains("documentyear"));
     }
 }

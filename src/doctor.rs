@@ -271,7 +271,11 @@ fn check_needed(
     };
     match found {
         Ok(line) => Check::ok(name, line),
-        Err(e) => Check::fail(name, format!("{e} ({present})"), format!("{hint} {DOCKER_HINT}")),
+        Err(e) => Check::fail(
+            name,
+            format!("{e} ({present})"),
+            format!("{hint} {DOCKER_HINT}"),
+        ),
     }
 }
 
@@ -444,14 +448,33 @@ mod tests {
 
     #[test]
     fn unused_tool_is_not_run_and_missing_used_tool_fails() {
-        let unused = check_needed("x", false, "o2l-inesistente", Some(&[]), "nessuno", "c'è", "Installa x.");
+        let unused = check_needed(
+            "x",
+            false,
+            "o2l-inesistente",
+            Some(&[]),
+            "nessuno",
+            "c'è",
+            "Installa x.",
+        );
         assert_eq!(unused.status, Status::Ok);
         assert!(unused.detail.contains("non serve"));
-        let used = check_needed("x", true, "o2l-inesistente", Some(&[]), "nessuno", "c'è", "Installa x.");
+        let used = check_needed(
+            "x",
+            true,
+            "o2l-inesistente",
+            Some(&[]),
+            "nessuno",
+            "c'è",
+            "Installa x.",
+        );
         assert_eq!(used.status, Status::Fail);
         assert!(used.hint.unwrap().contains("Installa x."));
         // senza argomenti si cerca nel PATH: `sh` c'è, uno strumento inventato no
-        assert_eq!(check_needed("x", true, "sh", None, "n", "p", "h").status, Status::Ok);
+        assert_eq!(
+            check_needed("x", true, "sh", None, "n", "p", "h").status,
+            Status::Ok
+        );
         let missing = check_needed("x", true, "o2l-inesistente", None, "n", "p", "h");
         assert_eq!(missing.status, Status::Fail);
         assert!(missing.detail.contains("non trovato"));
