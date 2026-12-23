@@ -4,13 +4,17 @@
 //! qui si preparano i `.webp` e si elencano tutte le immagini assenti, con il
 //! capitolo che le cita.
 
-use std::{fs, path::Path, sync::LazyLock};
+use std::{collections::BTreeSet, fs, path::Path, sync::LazyLock};
 
 use anyhow::{bail, Context, Result};
 use regex::Regex;
 use tracing::info;
 
-use crate::{config::Config, images::ensure_png_for_webp};
+use crate::{
+    assets,
+    config::Config,
+    images::{ensure_png_for_webp, ensure_real_pngs},
+};
 
 /// `\includegraphics[opzioni]{percorso}` e `\ubcolimg[larghezza]{percorso}` (la macro
 /// delle immagini nelle colonne). I percorsi che iniziano con `\` sono macro della
@@ -44,7 +48,8 @@ static LITERAL_ENV_RES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 /// Estensioni provate quando il percorso ne è senza, come fa LaTeX.
 const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "pdf"];
 
-/// Crea i PNG dei `.webp` mancanti e poi verifica che le immagini citate esistano.
+/// Crea i PNG dei `.webp` e dei PNG mascherati, copia dalla vault le immagini
+/// citate che non sono in `IMAGES_DIR`, poi verifica che tutte esistano.
 pub(super) fn prepare_images(cfg: &Config) -> Result<()> {
     // il filtro riscrive `.webp` in `.png`: il PNG deve esistere prima della compilazione
     let made = ensure_png_for_webp(&cfg.images_dir)?;
@@ -53,10 +58,56 @@ pub(super) fn prepare_images(cfg: &Config) -> Result<()> {
     }
     // LaTeX compila nella cartella del progetto: un percorso come `Images/a.png`
     // si trova anche partendo da lì
-    check_images(
-        &cfg.chapters_dir,
-        &[&cfg.images_dir, &cfg.cover_dir, &cfg.project_dir],
-    )
+    let roots: [&Path; 3] = [&cfg.images_dir, &cfg.cover_dir, &cfg.project_dir];
+    let names = referenced_images(&cfg.chapters_dir)?;
+    let missing_here: Vec<String> = names
+        .into_iter()
+        .filter(|name| !found(name, &roots))
+        .collect();
+    if !missing_here.is_empty() {
+        if let Ok(vault) = cfg.obsidian_dir() {
+            let still = assets::materialize(&cfg.images_dir, &missing_here, &vault)?;
+            let copied = missing_here.len() - still.len();
+            if copied > 0 {
+                info!(
+                    "{copied} immagini copiate dalla vault in {}/",
+                    cfg.images_dir.display()
+                );
+            }
+        }
+    }
+    let fixed = ensure_real_pngs(&cfg.images_dir)?;
+    if fixed > 0 {
+        info!("{fixed} immagini .png (in realtà WebP) convertite in PNG veri");
+    }
+    check_images(&cfg.chapters_dir, &roots)
+}
+
+/// Nomi di file citati da `\includegraphics`, `\ubcolimg` e `\ubaside` nei capitoli.
+fn referenced_images(chapters: &Path) -> Result<Vec<String>> {
+    let mut names = BTreeSet::new();
+    let entries = fs::read_dir(chapters)
+        .with_context(|| format!("impossibile leggere {}", chapters.display()))?;
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("tex") {
+            continue;
+        }
+        let mut tex = fs::read_to_string(&path)?;
+        for re in LITERAL_ENV_RES.iter() {
+            tex = re.replace_all(&tex, "").into_owned();
+        }
+        for cap in INCLUDE_RE
+            .captures_iter(&tex)
+            .chain(ASIDE_RE.captures_iter(&tex))
+        {
+            let name = cap[1].trim();
+            if !name.is_empty() && !name.starts_with('\\') {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    Ok(names.into_iter().collect())
 }
 
 fn check_images(chapters: &Path, roots: &[&Path]) -> Result<()> {

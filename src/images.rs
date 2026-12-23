@@ -25,8 +25,17 @@ fn files_with_extension(dir: &Path, ext: &str) -> Vec<PathBuf> {
 }
 
 /// Un file `.png` che in realtà contiene WebP (`RIFF....WEBP`).
-fn is_webp_data(bytes: &[u8]) -> bool {
+pub fn is_webp(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP"
+}
+
+fn is_webp_data(bytes: &[u8]) -> bool {
+    is_webp(bytes)
+}
+
+/// Decodifica WebP e ricodifica come PNG vero.
+pub fn convert_webp_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
+    webp_to_png_bytes(bytes)
 }
 
 fn webp_to_png_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
@@ -172,6 +181,42 @@ pub fn ensure_png_for_webp(dir: &Path) -> Result<usize> {
         bail!("immagini WebP non convertibili:\n  {}", failed.join("\n  "));
     }
     Ok(written)
+}
+
+/// Rende veri PNG i `.png` di `dir` che contengono WebP mascherato (LuaLaTeX
+/// non li legge: `readpng: internal error`). Restituisce quanti ne ha riscritti.
+pub fn ensure_real_pngs(dir: &Path) -> Result<usize> {
+    if !dir.is_dir() {
+        return Ok(0);
+    }
+    let mut rewritten = 0;
+    let mut failed = Vec::new();
+    for file in files_with_extension(dir, "png") {
+        let Ok(bytes) = fs::read(&file) else { continue };
+        if !is_webp_data(&bytes) {
+            continue;
+        }
+        match webp_to_png_bytes(&bytes) {
+            Ok(png) => {
+                let tmp = file.with_extension("png.tmp");
+                match fs::write(&tmp, png).and_then(|()| fs::rename(&tmp, &file)) {
+                    Ok(()) => rewritten += 1,
+                    Err(e) => {
+                        let _ = fs::remove_file(&tmp);
+                        failed.push(format!("{}: {e:#}", file.display()));
+                    }
+                }
+            }
+            Err(e) => failed.push(format!("{}: {e:#}", file.display())),
+        }
+    }
+    if !failed.is_empty() {
+        bail!(
+            "immagini WebP mascherate non convertibili:\n  {}",
+            failed.join("\n  ")
+        );
+    }
+    Ok(rewritten)
 }
 
 /// `true` se `output` esiste ed è stato scritto dopo `source`.

@@ -13,6 +13,7 @@
 //! * [`config`]  – lettura di `.env` e risoluzione dei path
 //! * [`text`]    – utilità su testo/AST (stringify, escape LaTeX)
 
+pub mod assets;
 pub mod build;
 pub mod cache;
 pub mod check;

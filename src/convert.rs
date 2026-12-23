@@ -97,6 +97,8 @@ static LSTINLINE_BANG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\passthrough\{\\lstinline!(.*?)!\}").unwrap());
 static LSTINLINE_QUOTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\\passthrough\{\\lstinline"(.*?)"\}"#).unwrap());
+static REGEX_IN_NO_SPACE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\in([A-Za-z])").unwrap());
 
 /// Pulizia del `.tex` generato da Pandoc.
 pub fn postprocess(tex: &str) -> String {
@@ -120,7 +122,106 @@ pub fn postprocess(tex: &str) -> String {
 
     // \lstinline con caratteri non ASCII manda in errore listings (LuaLaTeX):
     // in quei soli casi si usa \texttt (JetBrains), il resto resta com'è.
-    lstinline_ascii_only(&s)
+    let s = lstinline_ascii_only(&s);
+
+    // Bilancia gli ambienti `cases`: se un `\begin{cases}` ne incontra un altro
+    // prima del proprio `\end{cases}`, inserisce la chiusura mancante.
+    let s = balance_cases(&s);
+
+    // Fix per note con `\right.\]\right\}` (delimitatore fuori dalla math):
+    // rimuove il `\right.` nullo e sposta il `\right\}` dentro la math.
+    let s = s.replace("\\right.\\]\\right\\}", "\\right\\}\\]");
+
+    // Fix per `\inW` (o altri comandi seguiti da lettera senza spazio):
+    // inserisce uno spazio dopo il comando per evitare che venga parsato come comando unico.
+    let s = REGEX_IN_NO_SPACE.replace_all(&s, "\\in $1").into_owned();
+
+    // Fix per `{#}` in math mode (pandoc escape): sostituisce con `\#`.
+    let s = s.replace("{#}", "\\#");
+
+    // Fix per `\textless{}` e simili: sostituisce con il simbolo diretto.
+    let s = s.replace("\\textless{}", "<");
+    let s = s.replace("\\textgreater{}", ">");
+
+    // Fix per `$K<\min\{m,n\}` senza chiusura: pandoc escape l'apertura ma non la chiusura.
+    // Sostituisce `\$K<\min\{m,n\}` con `\(K<\min\{m,n\}\)`.
+    let s = s.replace("\\$K<\\min\\{m,n\\}", "\\(K<\\min\\{m,n\\}\\)");
+
+    // Fix per `\sen` (sine in italiano): sostituisce con `\sin`.
+    let s = s.replace("\\sen", "\\sin");
+
+    s
+}
+
+/// Bilancia gli ambienti `cases`: se un `\begin{cases}` ne incontra un altro
+/// prima del proprio `\end{cases}`, inserisce la chiusura mancante; una
+/// chiusura residua viene posta prima del delimiter di matematica successivo
+/// (`$`, `\)`, `\]`), così l'ambiente resta dentro la formula.
+fn balance_cases(s: &str) -> String {
+    const BEGIN: &str = "\\begin{cases}";
+    const END: &str = "\\end{cases}";
+    const DELIMS: [&str; 3] = ["$", "\\)", "\\]"];
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    let mut rest = s;
+    loop {
+        let nb = rest.find(BEGIN);
+        let ne = rest.find(END);
+        let nd = DELIMS
+            .iter()
+            .filter_map(|d| rest.find(d).map(|p| (p, *d)))
+            .min_by_key(|(p, _)| *p);
+        let (cut, tok, tok_len) = match (nb, ne, nd) {
+            (Some(b), Some(e), Some((d, dstr))) => {
+                if b <= e && b <= d {
+                    (b, BEGIN, BEGIN.len())
+                } else if e <= d {
+                    (e, END, END.len())
+                } else {
+                    (d, "", dstr.len())
+                }
+            }
+            (Some(b), Some(e), None) if b <= e => (b, BEGIN, BEGIN.len()),
+            (Some(_), Some(e), None) => (e, END, END.len()),
+            (Some(b), None, Some((d, _))) if b <= d => (b, BEGIN, BEGIN.len()),
+            (Some(_), None, Some((d, dstr))) => (d, "", dstr.len()),
+            (Some(b), None, None) => (b, BEGIN, BEGIN.len()),
+            (None, Some(e), Some((d, _))) if e <= d => (e, END, END.len()),
+            (None, Some(_), Some((d, dstr))) => (d, "", dstr.len()),
+            (None, Some(e), None) => (e, END, END.len()),
+            (None, None, Some((d, dstr))) => (d, "", dstr.len()),
+            (None, None, None) => {
+                out.push_str(rest);
+                break;
+            }
+        };
+        out.push_str(&rest[..cut]);
+        match tok {
+            BEGIN => {
+                if depth > 0 {
+                    out.push_str(END);
+                }
+                depth += 1;
+                out.push_str(BEGIN);
+            }
+            END => {
+                if depth > 0 {
+                    depth = depth.saturating_sub(1);
+                }
+                out.push_str(END);
+            }
+            _ => {
+                if depth > 0 {
+                    depth = depth.saturating_sub(1);
+                    out.push_str(END);
+                }
+                // Aggiungi il delimiter
+                out.push_str(&rest[cut..cut + tok_len]);
+            }
+        }
+        rest = &rest[cut + tok_len..];
+    }
+    out
 }
 
 fn lstinline_ascii_only(s: &str) -> String {
@@ -239,6 +340,8 @@ pub struct Converter {
     _tmp: Option<TempDir>,
     /// true se nella radice del progetto esiste `refs.bib`.
     biblatex: bool,
+    /// Chiavi di `refs.bib`: le altre `@parola` sono testo, non citazioni.
+    bib_keys: std::collections::HashSet<String>,
     /// Impronta di tutto ciò che, oltre alla nota, influenza l'output.
     config_hash: String,
     /// Voci `(sigla, descrizione)` da `acronyms.txt` (vuoto se il file manca).
@@ -291,6 +394,26 @@ fn normalize_note_name(name: &str) -> &str {
         .unwrap_or_else(|| name.trim())
 }
 
+/// Nome del file `.tex` di un capitolo, senza estensione: sequenze di spazi
+/// collassate a uno solo perché TeX riduce comunque gli spazi nei nomi file
+/// (`Lezione  16.2.tex` diventerebbe `Lezione 16.2.tex` non trovato).
+pub fn chapter_stem(stem: &str) -> String {
+    let mut out = String::with_capacity(stem.len());
+    let mut space = false;
+    for c in stem.trim().chars() {
+        if c.is_whitespace() {
+            space = true;
+        } else {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Scrive `content` solo se diverso da quello presente (la data di modifica
 /// resta invariata, quindi l'impronta LaTeX non cambia). `true` se ha scritto.
 pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
@@ -334,6 +457,8 @@ impl Converter {
         };
         let template_bytes = fs::read(&template)?;
         let biblatex = project_dir.join("refs.bib").is_file();
+        let bib_bytes = fs::read(project_dir.join("refs.bib")).unwrap_or_default();
+        let bib_keys = crate::check::load_bib_keys(project_dir).unwrap_or_default();
         // il glossario cambia l'output delle note: il suo testo entra nell'impronta
         let acronyms_text = fs::read_to_string(project_dir.join(ACRONYMS_FILE)).unwrap_or_default();
         let glossary = parse_acronyms(&acronyms_text);
@@ -343,7 +468,12 @@ impl Converter {
             version.as_bytes(),
             MARKDOWN_FORMAT.as_bytes(),
             &template_bytes,
-            if biblatex { b"biblatex".as_slice() } else { b"".as_slice() },
+            if biblatex {
+                b"biblatex".as_slice()
+            } else {
+                b"".as_slice()
+            },
+            &bib_bytes,
             acronyms_text.as_bytes(),
         ]);
         debug!("{version}; impronta configurazione {}", &config_hash[..12]);
@@ -352,6 +482,7 @@ impl Converter {
             template,
             _tmp: tmp,
             biblatex,
+            bib_keys,
             config_hash,
             glossary,
             timeout,
@@ -400,6 +531,10 @@ impl Converter {
 
         // filtro: callout, aside, 2colum, immagini, codice, glossario
         filter::apply_with_glossary(&mut doc, &self.glossary);
+        // `@Service`, `@Injectable`... non sono citazioni se non sono in refs.bib
+        if self.biblatex {
+            filter::drop_unknown_citations(&mut doc, &self.bib_keys);
+        }
 
         // AST JSON -> LaTeX (su stdout: la scrittura su file la decidiamo noi)
         let mut args = vec![
@@ -518,7 +653,7 @@ impl Converter {
             selected
                 .par_iter()
                 .map(|note| {
-                    let out = output_dir.join(format!("{}.tex", note.stem));
+                    let out = output_dir.join(format!("{}.tex", chapter_stem(&note.stem)));
                     let outcome = self.process(note, &out, known, opts.force);
                     (note.stem.clone(), out, outcome)
                 })
@@ -551,7 +686,7 @@ impl Converter {
 
         // note eliminate dal vault: via anche il loro capitolo
         if wanted.is_empty() {
-            let present: BTreeSet<&str> = notes.iter().map(|n| n.stem.as_str()).collect();
+            let present: BTreeSet<String> = notes.iter().map(|n| chapter_stem(&n.stem)).collect();
             let orphans: Vec<(String, String)> = manifest
                 .chapters
                 .keys()
@@ -593,6 +728,14 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chapter_names_collapse_repeated_spaces() {
+        assert_eq!(chapter_stem("Lezione  16.2"), "Lezione 16.2");
+        assert_eq!(chapter_stem("  Lezione   8 - Slide "), "Lezione 8 - Slide");
+        assert_eq!(chapter_stem("Lezione 1"), "Lezione 1");
+        assert_eq!(chapter_stem("0. Note sul corso"), "0. Note sul corso");
+    }
 
     #[test]
     fn table_after_callout_title_gets_blank_line() {
@@ -645,6 +788,18 @@ mod tests {
     fn usepackage_is_removed_from_body() {
         let tex = "a\n\\usepackage{foo}\n\\usepackage[x=1]{bar}\nb\n";
         assert_eq!(postprocess(tex), "a\n\nb\n");
+    }
+
+    #[test]
+    fn cases_without_end_are_balanced() {
+        let tex = "$\\begin{cases}a\\end{cases}\\Rightarrow\\begin{cases}b$";
+        assert_eq!(
+            postprocess(tex),
+            "$\\begin{cases}a\\end{cases}\\Rightarrow\\begin{cases}b\\end{cases}$"
+        );
+        // ambienti già bilanciati: invariati
+        let ok = "\\begin{cases}a\\\\ b\\end{cases}";
+        assert_eq!(postprocess(ok), ok);
     }
 
     #[test]
@@ -729,8 +884,7 @@ mod tests {
 fn has_citation(node: &Value) -> bool {
     match node {
         Value::Object(map) => {
-            map.get("t").and_then(Value::as_str) == Some("Cite")
-                || map.values().any(has_citation)
+            map.get("t").and_then(Value::as_str) == Some("Cite") || map.values().any(has_citation)
         }
         Value::Array(items) => items.iter().any(has_citation),
         _ => false,

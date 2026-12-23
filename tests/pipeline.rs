@@ -48,7 +48,7 @@ macro_rules! need_pandoc {
 fn converter() -> Converter {
     Converter::new(
         &manifest_dir().join("src/latex"),
-        &manifest_dir(),
+        manifest_dir(),
         Duration::from_secs(120),
     )
     .unwrap()
@@ -631,7 +631,10 @@ mod build {
     fn lists_come_only_from_the_chapters_being_built() {
         need_pandoc!();
         let p = Project::new(&[
-            ("Tabellare.md", "# T\n\nTable: Cap {#tab:x}\n\n| a |\n|---|\n| 1 |\n"),
+            (
+                "Tabellare.md",
+                "# T\n\nTable: Cap {#tab:x}\n\n| a |\n|---|\n| 1 |\n",
+            ),
             ("Semplice.md", "# S\n\nSolo testo.\n"),
         ]);
         let lists = p.root().join(".o2l-cache/build/A4/o2l_lists.tex");
@@ -642,7 +645,9 @@ mod build {
         // includendo il capitolo con la tabella, compare l'elenco
         let out = p.o2l(&["build", "A4", "--only", "Tabellare"]);
         assert!(out.status.success(), "{}", stderr(&out));
-        assert!(fs::read_to_string(&lists).unwrap().contains("\\listoftables"));
+        assert!(fs::read_to_string(&lists)
+            .unwrap()
+            .contains("\\listoftables"));
     }
 
     #[test]
@@ -652,10 +657,18 @@ mod build {
         fs::write(p.root().join("order.txt"), "A\n").unwrap();
         let out = p.o2l(&["build", "A4"]);
         assert!(out.status.success(), "{}", stderr(&out));
-        assert!(stderr(&out).contains("order.txt presente"), "{}", stderr(&out));
+        assert!(
+            stderr(&out).contains("order.txt presente"),
+            "{}",
+            stderr(&out)
+        );
         // con --auto-chapters esplicito l'avviso non serve
         let out = p.o2l(&["build", "A4", "--auto-chapters", "--force"]);
-        assert!(!stderr(&out).contains("order.txt presente"), "{}", stderr(&out));
+        assert!(
+            !stderr(&out).contains("order.txt presente"),
+            "{}",
+            stderr(&out)
+        );
     }
 }
 
@@ -674,7 +687,8 @@ fn convert_citation(with_bib: bool) -> String {
         Duration::from_secs(120),
     )
     .unwrap();
-    conv.convert_markdown("Come in [@knuth84].\n", "bib").unwrap()
+    conv.convert_markdown("Come in [@knuth84].\n", "bib")
+        .unwrap()
 }
 
 #[test]
@@ -689,7 +703,6 @@ fn bibliography_absent_without_refs_bib() {
     need_pandoc!();
     let tex = convert_citation(false);
     assert!(!tex.contains("cite{knuth84}"), "{tex}");
-
 }
 
 /// Converte tutta la vault di esempio (con `refs.bib` nella radice) e controlla
@@ -714,18 +727,33 @@ fn full_example_vault_converts_with_resolved_references() {
     for name in &r.converted {
         let tex = fs::read_to_string(out.join(format!("{name}.tex"))).unwrap();
         // ogni nota ha un titolo di primo livello: se manca, il contenuto è andato perso
-        assert!(tex.contains("\\chapter{"), "nota senza capitolo (contenuto perso?): {name}");
+        assert!(
+            tex.contains("\\chapter{"),
+            "nota senza capitolo (contenuto perso?): {name}"
+        );
         all.push_str(&tex);
     }
-    assert!(all.contains("\\ref{tab:esempio}"), "riferimento a tabella non risolto");
-    assert!(all.contains("\\ref{fig:logo}"), "riferimento a figura non risolto");
-    assert!(all.contains("\\ref{eq:einstein}"), "riferimento a equazione non risolto");
+    assert!(
+        all.contains("\\ref{tab:esempio}"),
+        "riferimento a tabella non risolto"
+    );
+    assert!(
+        all.contains("\\ref{fig:logo}"),
+        "riferimento a figura non risolto"
+    );
+    assert!(
+        all.contains("\\ref{eq:einstein}"),
+        "riferimento a equazione non risolto"
+    );
     assert!(all.contains("knuth84"), "citazione bibliografica assente");
     assert!(all.contains("\\appendix"), "appendice non avviata");
     // i riferimenti spiegati tra apici inversi (\lstinline!...!) restano letterali
     let outside_code = strip_lstinline(&all);
     for residual in ["@fig:", "@tab:", "@eq:"] {
-        assert!(!outside_code.contains(residual), "riferimento grezzo residuo: {residual}");
+        assert!(
+            !outside_code.contains(residual),
+            "riferimento grezzo residuo: {residual}"
+        );
     }
 }
 
@@ -751,7 +779,11 @@ fn strip_lstinline(tex: &str) -> String {
 fn heading_only_note_survives_with_refs_bib() {
     need_pandoc!();
     let proj = tempfile::tempdir().unwrap();
-    fs::write(proj.path().join("refs.bib"), "@book{k, author={A}, title={T}, year={1}}\n").unwrap();
+    fs::write(
+        proj.path().join("refs.bib"),
+        "@book{k, author={A}, title={T}, year={1}}\n",
+    )
+    .unwrap();
     let conv = Converter::new(
         &manifest_dir().join("src/latex"),
         proj.path(),

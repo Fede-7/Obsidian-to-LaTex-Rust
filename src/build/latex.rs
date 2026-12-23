@@ -1,14 +1,6 @@
 //! Compilazione LaTeX: input del documento, passate di LuaLaTeX, log d'errore.
 
-use std::{
-    env,
-    ffi::OsString,
-    fs,
-    path::Path,
-    process::Command,
-    sync::LazyLock,
-    time::Duration,
-};
+use std::{env, ffi::OsString, fs, path::Path, process::Command, sync::LazyLock, time::Duration};
 
 use anyhow::{bail, Context, Result};
 use regex::Regex;
@@ -161,7 +153,9 @@ fn run_makeindex(workdir: &Path, path_env: &OsString, timeout: Duration) {
         return;
     }
     let Ok(bin) = which::which("makeindex") else {
-        warn!("il documento usa \\index ma `makeindex` non è installato: l'indice non sarà stampato");
+        warn!(
+            "il documento usa \\index ma `makeindex` non è installato: l'indice non sarà stampato"
+        );
         return;
     };
     let mut cmd = Command::new(bin);
@@ -212,8 +206,7 @@ fn run_biber(cfg: &Config, workdir: &Path, path_env: &OsString, timeout: Duratio
 /// I file `.tex` dei capitoli che il documento `main` include con `\input{...}`,
 /// risolti dalla radice del progetto come fa TeX.
 fn included_chapters(cfg: &Config, main: &str) -> Vec<std::path::PathBuf> {
-    static INPUT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\\input\{([^}]+)\}").unwrap());
+    static INPUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\input\{([^}]+)\}").unwrap());
     let main_path = {
         let p = Path::new(main);
         if p.is_absolute() {
@@ -254,8 +247,14 @@ fn count_captions(chapters: &[std::path::PathBuf]) -> (usize, usize) {
         let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
-        figs += FIG.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
-        tabs += TAB.find_iter(&text).filter(|m| m.as_str().contains("\\caption{")).count();
+        figs += FIG
+            .find_iter(&text)
+            .filter(|m| m.as_str().contains("\\caption{"))
+            .count();
+        tabs += TAB
+            .find_iter(&text)
+            .filter(|m| m.as_str().contains("\\caption{"))
+            .count();
     }
     (figs, tabs)
 }
@@ -327,7 +326,8 @@ pub(super) fn compile_format(
     fs::create_dir_all(&cfg.pdf_dir)?;
     fs::copy(
         workdir.join("main.pdf"),
-        cfg.pdf_dir.join(format!("{}.pdf", super::options::output_name(fmt, draft))),
+        cfg.pdf_dir
+            .join(format!("{}.pdf", super::options::output_name(fmt, draft))),
     )
     .context("lualatex non ha prodotto main.pdf")?;
     Ok(())

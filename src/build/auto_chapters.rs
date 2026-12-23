@@ -105,7 +105,10 @@ fn select_chapters(all: Vec<String>, select: &[String]) -> Result<Vec<String>> {
     if select.is_empty() {
         return Ok(all);
     }
-    let wanted: Vec<String> = select.iter().map(|s| format!("{s}.tex")).collect();
+    let wanted: Vec<String> = select
+        .iter()
+        .map(|s| format!("{}.tex", crate::convert::chapter_stem(s)))
+        .collect();
     if let Some(missing) = wanted.iter().find(|w| !all.contains(w)) {
         bail!(
             "capitolo \"{}\" non trovato",
@@ -215,7 +218,10 @@ mod tests {
     #[test]
     fn order_file_lists_names_with_or_without_md_and_skips_comments() {
         let text = "# titolo\n\nBeta.md\nAlfa\n  \nBeta\n# Gamma\n";
-        assert_eq!(parse_order(text), vec!["Beta".to_string(), "Alfa".to_string()]);
+        assert_eq!(
+            parse_order(text),
+            vec!["Beta".to_string(), "Alfa".to_string()]
+        );
     }
 
     #[test]

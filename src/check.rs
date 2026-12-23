@@ -46,9 +46,8 @@ static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,6})\s")
 const ATTACHMENT_EXTS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "svg", "pdf"];
 
 /// `@fig:nome`, `@tab:nome`, `@eq:nome` fuori dalle parentesi quadre.
-static CROSSREF_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[^\w@/.\-])@(fig|tab|eq|sec):([A-Za-z0-9_-]+)").unwrap()
-});
+static CROSSREF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|[^\w@/.\-])@(fig|tab|eq|sec):([A-Za-z0-9_-]+)").unwrap());
 
 /// `{#fig:nome}`, `{#tab:nome}` e `{#sec:nome}`: etichette di figure, tabelle e titoli.
 static LABEL_ATTR_RE: LazyLock<Regex> =
@@ -186,9 +185,10 @@ fn check_references(file: &str, line: usize, text: &str, known: &Known, issues: 
         if !seen.insert(key.clone()) {
             return;
         }
-        if let Some((kind, name)) = key.split_once(':').filter(|(k, _)| {
-            matches!(*k, "fig" | "tab" | "eq" | "sec")
-        }) {
+        if let Some((kind, name)) = key
+            .split_once(':')
+            .filter(|(k, _)| matches!(*k, "fig" | "tab" | "eq" | "sec"))
+        {
             if !known.labels.contains(&key) {
                 let missing = match kind {
                     "eq" => format!("\\label{{eq:{name}}}"),
@@ -244,7 +244,12 @@ fn collect_labels(content: &str, labels: &mut HashSet<String>) {
 pub fn bib_keys(text: &str) -> HashSet<String> {
     BIB_ENTRY_RE
         .captures_iter(text)
-        .filter(|c| !matches!(c[1].to_ascii_lowercase().as_str(), "comment" | "string" | "preamble"))
+        .filter(|c| {
+            !matches!(
+                c[1].to_ascii_lowercase().as_str(),
+                "comment" | "string" | "preamble"
+            )
+        })
         .map(|c| c[2].to_string())
         .collect()
 }
@@ -528,14 +533,19 @@ mod tests {
         assert_eq!(msgs.len(), 2, "{msgs:?}");
         assert!(msgs[0].contains("{#tab:manca}"), "{msgs:?}");
         assert!(msgs[1].contains("\\label{eq:nulla}"), "{msgs:?}");
-        assert!(issues.iter().all(|i| i.level == Level::Error && i.line == 2));
+        assert!(issues
+            .iter()
+            .all(|i| i.level == Level::Error && i.line == 2));
     }
 
     #[test]
     fn section_label_on_a_heading_is_found() {
         let mut labels = HashSet::new();
         collect_labels("## Titolo {#sec:intro}\n", &mut labels);
-        let k = Known { labels, ..Known::default() };
+        let k = Known {
+            labels,
+            ..Known::default()
+        };
         assert!(check_note("A.md", "# A\nVedi @sec:intro.\n", &k).is_empty());
         let issues = check_note("A.md", "# A\nVedi @sec:altra.\n", &k);
         assert_eq!(issues.len(), 1, "{issues:?}");
@@ -569,9 +579,14 @@ mod tests {
     #[test]
     fn labels_and_bib_keys_are_collected() {
         let mut labels = HashSet::new();
-        collect_labels("![x](a.png){#fig:uno}\nTable: t {#tab:due}\n$$ a \\label{eq:tre} $$", &mut labels);
+        collect_labels(
+            "![x](a.png){#fig:uno}\nTable: t {#tab:due}\n$$ a \\label{eq:tre} $$",
+            &mut labels,
+        );
         assert_eq!(labels.len(), 3);
-        assert!(labels.contains("fig:uno") && labels.contains("tab:due") && labels.contains("eq:tre"));
+        assert!(
+            labels.contains("fig:uno") && labels.contains("tab:due") && labels.contains("eq:tre")
+        );
         let keys = bib_keys("@comment{x,}\n@book{knuth84,\n title={T}}\n@Article {k2 ,\n}\n");
         assert_eq!(keys.len(), 2, "{keys:?}");
         assert!(keys.contains("knuth84") && keys.contains("k2"));

@@ -71,9 +71,16 @@ mod tests {
 
     #[test]
     fn parses_entries_in_order_and_skips_comments() {
-        let v = parse_acronyms("# sigle\nLLM = Large Language Model\n\nRAG=Retrieval & Generation\n");
-        assert_eq!(v[0], ("LLM".to_string(), "Large Language Model".to_string()));
-        assert_eq!(v[1], ("RAG".to_string(), "Retrieval & Generation".to_string()));
+        let v =
+            parse_acronyms("# sigle\nLLM = Large Language Model\n\nRAG=Retrieval & Generation\n");
+        assert_eq!(
+            v[0],
+            ("LLM".to_string(), "Large Language Model".to_string())
+        );
+        assert_eq!(
+            v[1],
+            ("RAG".to_string(), "Retrieval & Generation".to_string())
+        );
         assert_eq!(v.len(), 2);
     }
 
