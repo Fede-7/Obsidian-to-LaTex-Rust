@@ -97,8 +97,7 @@ static LSTINLINE_BANG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\passthrough\{\\lstinline!(.*?)!\}").unwrap());
 static LSTINLINE_QUOTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\\passthrough\{\\lstinline"(.*?)"\}"#).unwrap());
-static REGEX_IN_NO_SPACE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\in([A-Za-z])").unwrap());
+static REGEX_IN_NO_SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\in([A-Z])").unwrap());
 
 /// Pulizia del `.tex` generato da Pandoc.
 pub fn postprocess(tex: &str) -> String {
@@ -132,8 +131,9 @@ pub fn postprocess(tex: &str) -> String {
     // rimuove il `\right.` nullo e sposta il `\right\}` dentro la math.
     let s = s.replace("\\right.\\]\\right\\}", "\\right\\}\\]");
 
-    // Fix per `\inW` (o altri comandi seguiti da lettera senza spazio):
-    // inserisce uno spazio dopo il comando per evitare che venga parsato come comando unico.
+    // Fix per `\inW` (operatore ∈ seguito da una variabile maiuscola senza spazio):
+    // inserisce uno spazio dopo il comando. Solo maiuscole: con le minuscole si
+    // romperebbero `\includegraphics`, `\input`, `\index`, `\infty`, `\int`...
     let s = REGEX_IN_NO_SPACE.replace_all(&s, "\\in $1").into_owned();
 
     // Fix per `{#}` in math mode (pandoc escape): sostituisce con `\#`.
@@ -148,9 +148,7 @@ pub fn postprocess(tex: &str) -> String {
     let s = s.replace("\\$K<\\min\\{m,n\\}", "\\(K<\\min\\{m,n\\}\\)");
 
     // Fix per `\sen` (sine in italiano): sostituisce con `\sin`.
-    let s = s.replace("\\sen", "\\sin");
-
-    s
+    s.replace("\\sen", "\\sin")
 }
 
 /// Bilancia gli ambienti `cases`: se un `\begin{cases}` ne incontra un altro
@@ -782,6 +780,13 @@ mod tests {
     fn pandocbounded_is_unwrapped() {
         let tex = "\\pandocbounded{\\includegraphics{a.png}}\n";
         assert_eq!(postprocess(tex), "\\includegraphics{a.png}\n");
+    }
+
+    #[test]
+    fn in_operator_gets_a_space_but_real_commands_are_untouched() {
+        assert_eq!(postprocess("$x\\inW$\n"), "$x\\in W$\n");
+        let keep = "\\input{a} \\index{b} $\\infty \\int_0^1$ \\includegraphics{c.png}\n";
+        assert_eq!(postprocess(keep), keep);
     }
 
     #[test]
