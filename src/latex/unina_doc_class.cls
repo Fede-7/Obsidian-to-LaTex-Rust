@@ -452,15 +452,24 @@
 
 \tikzset{mpath/.style={draw=none, fill=#1}}
 
-% Colore della copertina: dipende dal titolo (stesso titolo, stesso colore).
-% Per sceglierlo a mano: \gdef\documentcolor{7A1F3D} (esadecimale senza #).
+% Colore della copertina, in ordine di precedenza:
+%   1. \gdef\documentcolor{7A1F3D}    colore scelto a mano (esadecimale senza #)
+%   2. \gdef\documentcolorindex{2}    numero della materia: tinta = numero * 137,5 gradi
+%   3. altrimenti la tinta si ricava dal titolo
+% Le due definizioni possono stare in main.tex o nel file colore.tex del progetto.
 \newcommand\ubcovercolor{%
+  \IfFileExists{colore.tex}{\input{colore.tex}}{}%
   \ifdefined\documentcolor
     \definecolor{ubcover}{HTML}{\documentcolor}%
   \else
-    \edef\ubhue{\directlua{
-      local t = "\luaescapestring{\detokenize\expandafter{\documentname}}"
-      tex.sprint(math.fmod(tonumber(md5.sumhexa(t:lower()):sub(1,6),16),360))}}%
+    \ifdefined\documentcolorindex
+      \edef\ubhue{\directlua{tex.sprint(math.fmod(\documentcolorindex*137.5, 360))}}%
+    \else
+      \edef\ubhue{\directlua{
+        local t = "\luaescapestring{\detokenize\expandafter{\documentname}}"
+        tex.sprint(math.fmod(tonumber(md5.sumhexa(t:lower()):sub(1,6),16),360))}}%
+    \fi
+    \typeout{Copertina: tinta \ubhue}%
     % pgf non accetta il modello Hsb: si converte in esadecimale
     \convertcolorspec{Hsb}{\ubhue,0.90,0.45}{HTML}\ubhex
     \definecolor{ubcover}{HTML}{\ubhex}%
@@ -519,7 +528,7 @@
         % Titolo Principale Centrato
         \node at ([xshift=0.1cm, yshift=0.1cm] $(0,0)!0.5!(1,1)$)
           [align=center, anchor=center, inner sep=0pt, outer sep=0pt]
-          {{\color{primary!70!white}\Gobold\fontsize{#3}{\ub@titlebaseline}\selectfont #4}};
+          {{\color{primary!30!white}\Gobold\fontsize{#3}{\ub@titlebaseline}\selectfont #4}};
 
       \end{scope}
     \end{tikzpicture}%
