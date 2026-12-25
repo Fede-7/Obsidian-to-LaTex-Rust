@@ -93,8 +93,10 @@ jobs:
           O2L_IMAGE=o2l:ci scripts/o2l-docker.sh doctor
       - name: Esempio completo (A4)
         run: |
+          echo '\gdef\documentcolorindex{3}' > colore.tex
           O2L_IMAGE=o2l:ci scripts/o2l-docker.sh build A4
           test -s pdf/main-A4.pdf
+          grep "Copertina: tinta 52.5" .o2l-cache/build/A4/main.log
       - name: Nota con dieci tipi di diagramma Mermaid
         run: |
           O2L_IMAGE=o2l:ci scripts/o2l-docker.sh build A4 --only Mermaid
