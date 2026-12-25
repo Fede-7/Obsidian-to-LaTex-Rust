@@ -461,7 +461,9 @@
     \edef\ubhue{\directlua{
       local t = "\luaescapestring{\detokenize\expandafter{\documentname}}"
       tex.sprint(math.fmod(tonumber(md5.sumhexa(t:lower()):sub(1,6),16),360))}}%
-    \definecolor{ubcover}{Hsb}{\ubhue,0.90,0.45}%
+    % pgf non accetta il modello Hsb: si converte in esadecimale
+    \convertcolorspec{Hsb}{\ubhue,0.90,0.45}{HTML}\ubhex
+    \definecolor{ubcover}{HTML}{\ubhex}%
   \fi}
 
 \newcommand\coverpage[4]{%
