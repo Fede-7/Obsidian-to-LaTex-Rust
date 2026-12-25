@@ -452,12 +452,28 @@
 
 \tikzset{mpath/.style={draw=none, fill=#1}}
 
+% Colore della copertina: dipende dal titolo (stesso titolo, stesso colore).
+% Per sceglierlo a mano: \gdef\documentcolor{7A1F3D} (esadecimale senza #).
+\newcommand\ubcovercolor{%
+  \ifdefined\documentcolor
+    \definecolor{ubcover}{HTML}{\documentcolor}%
+  \else
+    \edef\ubhue{\directlua{
+      local t = "\luaescapestring{\detokenize\expandafter{\documentname}}"
+      tex.sprint(math.fmod(tonumber(md5.sumhexa(t:lower()):sub(1,6),16),360))}}%
+    % pgf non accetta il modello Hsb: si converte in esadecimale
+    \convertcolorspec{Hsb}{\ubhue,0.90,0.45}{HTML}\ubhex
+    \definecolor{ubcover}{HTML}{\ubhex}%
+  \fi}
+
 \newcommand\coverpage[4]{%
   \clearpage
   \thispagestyle{empty}%
+  \ubcovercolor
   \pgfmathsetmacro\ub@titlebaseline{1.2*#3}%
   % Disegna lo sfondo TikZ direttamente durante lo Shipout del foglio PDF
   \AddToShipoutPictureBG*{%
+    \colorlet{primary}{ubcover}% solo nella copertina
     \begin{tikzpicture}[remember picture, overlay, shift={(current page.south west)}]
       \begin{scope}[x={(current page.south east)}, y={(current page.north west)}, overlay]
         
